@@ -1,9 +1,14 @@
 import React from 'react';
 import type { ActiveScreen } from '../../../services/store';
-import { DashboardPod } from '../dashboard';
 import { useTranslation } from '../../../utils/useTranslation';
 import { getHomeStrings } from './homeLocalization';
-import { useHomeAccess, useHomeSetupState } from './HomeShell';
+import { useHomeAccess } from './HomeShell';
+
+export const HomeNavGroupContext = React.createContext<boolean>(false);
+
+export function useHomeNavGroup(): boolean {
+  return React.useContext(HomeNavGroupContext);
+}
 
 export interface HomeOperationalRowProps {
   title?: string;
@@ -17,39 +22,8 @@ export interface HomeOperationalRowProps {
   className?: string;
 }
 
-function getCardSpanClass(index: number, total: number): string {
-  if (total <= 1) return 'col-span-1 md:col-span-6';
-  if (total === 2) return 'col-span-1 md:col-span-3';
-  if (total === 3) {
-    return index === 2
-      ? 'col-span-1 md:col-span-6 lg:col-span-2'
-      : 'col-span-1 md:col-span-3 lg:col-span-2';
-  }
-  if (total === 4) return 'col-span-1 md:col-span-3';
-  if (total === 5) {
-    if (index < 3) {
-      return 'col-span-1 md:col-span-3 lg:col-span-2';
-    }
-    return index === 3
-      ? 'col-span-1 md:col-span-3 lg:col-span-3'
-      : 'col-span-1 md:col-span-6 lg:col-span-3';
-  }
-  if (total === 6) {
-    return 'col-span-1 md:col-span-3 lg:col-span-2';
-  }
-
-  // Balanced 1..7+ cards for both md (6-col: pairs + optional trailing full-width) and lg (6-col: 3-up or 2-up)
-  const mdSpan =
-    total % 2 === 1 && index === total - 1 ? 'md:col-span-6' : 'md:col-span-3';
-  const rem = total % 3;
-  const lgTwoUpStart = rem === 1 ? total - 4 : rem === 2 ? total - 2 : total;
-  const lgSpan = index >= lgTwoUpStart ? 'lg:col-span-3' : 'lg:col-span-2';
-  return `col-span-1 ${mdSpan} ${lgSpan}`;
-}
-
 export const HomeOperationalRow: React.FC<HomeOperationalRowProps> = ({
   title,
-  icon,
   badge,
   rightControls,
   footer,
@@ -60,13 +34,11 @@ export const HomeOperationalRow: React.FC<HomeOperationalRowProps> = ({
   const { language } = useTranslation();
   const strings = getHomeStrings(language);
   const { canAccessScreen } = useHomeAccess();
-  const { isHeroSetupActive } = useHomeSetupState();
 
   const baseChildren = React.Children.toArray(children);
-  const combinedChildren =
-    isHeroSetupActive && displacedPriorityCard
-      ? [displacedPriorityCard, ...baseChildren]
-      : baseChildren;
+  const combinedChildren = displacedPriorityCard
+    ? [displacedPriorityCard, ...baseChildren]
+    : baseChildren;
 
   const validChildren = combinedChildren
     .filter(Boolean)
@@ -91,34 +63,52 @@ export const HomeOperationalRow: React.FC<HomeOperationalRowProps> = ({
   }
 
   return (
-    <DashboardPod
-      title={title || strings.operationalModulesTitle}
-      icon={icon}
-      badge={badge}
-      rightControls={rightControls}
-      className={`!bg-[var(--pod)] ${className}`}
+    <section
+      data-sq="panel"
+      data-sq-border="solid"
+      className={`h-full min-h-[220px] flex flex-col rounded-[var(--r-panel,24px)] sq-elev-card bg-[var(--card)] [--sq-stroke:var(--sq-stroke-card)] text-[var(--ink)] text-start overflow-hidden min-w-0 ${className}`}
     >
-      <div
-        data-testid="home-row-operations"
-        className="grid grid-cols-1 md:grid-cols-6 gap-[var(--card-gap,12px)] auto-rows-fr items-stretch min-w-0"
-      >
-        {validChildren.map((child, idx) => {
-          const spanClass = getCardSpanClass(idx, total);
-          if (React.isValidElement<{ className?: string }>(child)) {
-            return React.cloneElement(child, {
-              key: child.key || `op-card-${idx}`,
-              className: `${child.props.className || ''} ${spanClass}`.trim(),
-            });
-          }
-          return (
-            <div key={`op-wrap-${idx}`} className={spanClass}>
-              {child}
-            </div>
-          );
-        })}
+      <div className="px-4 sm:px-5 pt-3.5 pb-2.5 flex items-baseline justify-between gap-3">
+        <div className="flex items-baseline gap-2.5 min-w-0">
+          <h2 className="text-[11px] font-semibold tracking-[0.08em] uppercase text-[var(--muted)] truncate">
+            {title || strings.operationalModulesTitle}
+          </h2>
+          {badge ?? (
+            <span className="text-[11px] font-medium tabular-nums text-[var(--text-3)] shrink-0">
+              {total}
+            </span>
+          )}
+        </div>
+        {rightControls ? (
+          <div className="flex items-center gap-2 shrink-0">{rightControls}</div>
+        ) : null}
       </div>
-      {footer ? <div className="pt-[var(--s1,4px)]">{footer}</div> : null}
-    </DashboardPod>
+
+      <HomeNavGroupContext.Provider value={true}>
+        <div
+          data-testid="home-row-operations"
+          className="flex-1 border-t border-[var(--line)] divide-y divide-[var(--line)] min-w-0"
+        >
+          {validChildren.map((child, idx) =>
+            React.isValidElement(child) ? (
+              React.cloneElement(child, {
+                key: child.key || `op-card-${idx}`,
+              })
+            ) : (
+              <React.Fragment key={`op-wrap-${idx}`}>{child}</React.Fragment>
+            )
+          )}
+        </div>
+      </HomeNavGroupContext.Provider>
+
+      {footer ? (
+        <div className="px-[var(--card-pad,20px)] sm:px-6 py-4 border-t border-[var(--line)]">
+          {footer}
+        </div>
+      ) : null}
+    </section>
   );
 };
+
+(HomeOperationalRow as React.FC<HomeOperationalRowProps> & { __homeSlot?: string }).__homeSlot = 'operational';
 

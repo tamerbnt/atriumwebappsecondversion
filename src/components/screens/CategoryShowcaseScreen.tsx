@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   ArrowRight,
   Check,
@@ -212,7 +213,7 @@ export const CategoryShowcaseScreen: React.FC<CategoryShowcaseScreenProps> = ({
     ? 'Choisir et continuer'
     : 'Choose & Continue';
 
-  return (
+  const showcaseNode = (
     <AnimatePresence onExitComplete={onExited}>
       {isOpen && activeCategory && details && (
         <motion.div
@@ -348,12 +349,12 @@ export const CategoryShowcaseScreen: React.FC<CategoryShowcaseScreenProps> = ({
               }}
             />
 
-            {/* Bottom seamless dissolve directly into #100D0B */}
+            {/* Bottom seamless dissolve directly into #100D0B — strengthened for bright/busy photos */}
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute inset-x-0 bottom-0 h-[52%]"
+              className="pointer-events-none absolute inset-x-0 bottom-0 h-[66%]"
               style={{
-                background: `linear-gradient(to bottom, rgba(16,13,11,0) 0%, rgba(16,13,11,0.58) 54%, ${OBSIDIAN} 100%)`,
+                background: `linear-gradient(to bottom, rgba(16,13,11,0) 0%, rgba(16,13,11,0.48) 38%, rgba(16,13,11,0.82) 72%, ${OBSIDIAN} 100%)`,
               }}
             />
 
@@ -366,10 +367,10 @@ export const CategoryShowcaseScreen: React.FC<CategoryShowcaseScreenProps> = ({
                 transition={{ duration: 0.34, ease: [0.22, 1, 0.36, 1] }}
                 className="flex flex-col items-center gap-3 max-w-3xl"
               >
-                <h1 className="text-[clamp(2.1rem,4.8vw,3.85rem)] font-semibold tracking-[-0.035em] leading-[1.04] text-[#FAF5F0] drop-shadow-[0_2px_20px_rgba(0,0,0,0.65)]">
+                <h1 className="text-[clamp(2.1rem,4.8vw,3.85rem)] font-semibold tracking-[-0.035em] leading-[1.04] text-[#FAF5F0] drop-shadow-[0_4px_24px_rgba(0,0,0,0.85)]">
                   {title}
                 </h1>
-                <p className="text-[clamp(1rem,1.6vw,1.25rem)] font-normal leading-[1.45] text-[#FAF5F0]/78 max-w-[44ch] drop-shadow-[0_1px_12px_rgba(0,0,0,0.6)]">
+                <p className="text-[clamp(1rem,1.6vw,1.25rem)] font-normal leading-[1.45] text-[#FAF5F0]/88 max-w-[44ch] drop-shadow-[0_2px_14px_rgba(0,0,0,0.85)]">
                   {promiseLine}
                 </p>
               </motion.div>
@@ -535,4 +536,7 @@ export const CategoryShowcaseScreen: React.FC<CategoryShowcaseScreenProps> = ({
       )}
     </AnimatePresence>
   );
+
+  // Portal out of .onboarding-backdrop--light so light-mode text overrides never darken this obsidian screen
+  return typeof document !== 'undefined' ? createPortal(showcaseNode, document.body) : showcaseNode;
 };

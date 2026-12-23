@@ -13,7 +13,7 @@ export type Action = {
 
 export type EmptyStateProps = {
   variant?: 'island' | 'compact';
-  icon: ReactNode;
+  icon?: ReactNode;
   tone?: Tone;
   title: ReactNode;
   titleAs?: 'h2' | 'h3';
@@ -201,7 +201,7 @@ const EmptyStateImpl: React.FC<EmptyStateProps> = ({
         className={['es-compact-root', className].filter(Boolean).join(' ')}
       >
         <div className="es-compact" {...liveRoleProps}>
-          {tileContent}
+          {icon ? tileContent : null}
           <Heading className="es-title">{title}</Heading>
           {description && <p className="es-desc">{description}</p>}
           {singleAction && (
@@ -267,7 +267,7 @@ const EmptyStateImpl: React.FC<EmptyStateProps> = ({
         style={{ '--es-width': `${width}px` } as React.CSSProperties}
         {...liveRoleProps}
       >
-        {tileContent}
+        {icon ? tileContent : null}
         <Heading className="es-title">{title}</Heading>
         {description && <p className="es-desc">{description}</p>}
         {(primaryAction || secondaryAction) && (

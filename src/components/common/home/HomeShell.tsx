@@ -1,5 +1,4 @@
 import React, { createContext, useCallback, useContext, useMemo } from 'react';
-import { Activity, ArrowUpRight, CheckSquare, Plus, ChevronDown, Compass } from 'lucide-react';
 import { Menu, MenuEntry } from '@/atrium/core';
 import {
   ActiveScreen,
@@ -22,6 +21,7 @@ import { useTranslation } from '../../../utils/useTranslation';
 import { DashboardBentoFrame } from '../dashboard';
 import { AtriumButton } from '../../ui/AtriumButton';
 import type { HomeColumnRatio, HomeQuickAction } from './homeTypes';
+import { HomeHeroSetupCard } from './HomeHeroSetupCard';
 import {
   extractFirstName,
   getHomeStrings,
@@ -73,15 +73,15 @@ export function useHomeSetupState(): HomeSetupContextValue {
 
 /** Tokenized Pod surface for Hero Pulse column */
 export const HOME_POD_PULSE_CLASS =
-  '!bg-[var(--pod)] [&>div:first-child>div:first-child>h2]:!text-[var(--ink)]';
+  '!bg-[var(--pod)] [&>div:first-child]:!px-[var(--s2,8px)] [&>div:first-child>div:first-child>h2]:!text-[var(--ink)]';
 
 /** Tokenized Pod surface for Priority & Modules Pods */
 export const HOME_POD_DIRECTORY_CLASS =
-  '!bg-[var(--pod)] [&>div:first-child>div:first-child>h2]:!text-[var(--ink)]';
+  '!bg-[var(--pod)] [&>div:first-child]:!px-[var(--s2,8px)] [&>div:first-child>div:first-child>h2]:!text-[var(--ink)]';
 
 /** Tokenized Pod surface for Live Daily Historique */
 export const HOME_POD_HISTORIQUE_CLASS =
-  '!bg-[var(--pod)] [&>div:first-child>div:first-child>h2]:!text-[var(--ink)]';
+  '!bg-[var(--pod)] [&>div:first-child]:!px-[var(--s2,8px)] [&>div:first-child>div:first-child>h2]:!text-[var(--ink)]';
 
 export interface HomeShellProps {
   roleKey?: string;
@@ -240,16 +240,18 @@ export const HomeShell: React.FC<HomeShellProps> = ({
       : true);
   const isHeroSetupActive =
     canManageSetup && !(setupProgress.isComplete && setupProgress.isDismissed);
+  // DEV preview bypass so the Health Check card can be inspected directly without finishing all 5 setup steps.
+  const effectiveHeroSetupActive = isHeroSetupActive && !import.meta.env.DEV;
 
   const homeSetupValue = useMemo<HomeSetupContextValue>(
     () => ({
-      isHeroSetupActive,
+      isHeroSetupActive: effectiveHeroSetupActive,
       canManageSetup,
       category: homeCategory,
       progress: setupProgress,
       onStepAction: onSetupStepAction,
     }),
-    [isHeroSetupActive, canManageSetup, homeCategory, setupProgress, onSetupStepAction]
+    [effectiveHeroSetupActive, canManageSetup, homeCategory, setupProgress, onSetupStepAction]
   );
 
   const canQuickCreateTask =
@@ -267,7 +269,6 @@ export const HomeShell: React.FC<HomeShellProps> = ({
     id: action.id,
     label: action.label,
     description: action.description,
-    icon: action.icon,
     onSelect: action.onClick,
   }));
 
@@ -290,7 +291,6 @@ export const HomeShell: React.FC<HomeShellProps> = ({
                 : language === 'fr'
                 ? 'Créer et assigner à un ou plusieurs membres'
                 : 'Create & assign to one or more staff',
-            icon: <CheckSquare size={20} strokeWidth={1.8} aria-hidden="true" />,
             onSelect: () => openQuickTaskModalAction(),
           },
         ]
@@ -325,35 +325,18 @@ export const HomeShell: React.FC<HomeShellProps> = ({
       >
         {/* Reception Hall Welcome Header — Personalized Greeting */}
         <header className="flex flex-col xl:flex-row xl:items-center justify-between gap-[var(--s4,16px)] min-w-0 max-w-full shrink-0">
-          <div className="flex items-center gap-[var(--ph-gap,16px)] min-w-0 flex-1">
-            <div
-              aria-hidden="true"
-              data-sq="tile-lg"
-              data-sq-border="solid"
-              className="relative w-[var(--tile-lg,48px)] h-[var(--tile-lg,48px)] bg-[var(--tile)] flex items-center justify-center text-[var(--ink)] shrink-0 transition-colors duration-200"
-            >
-              <Compass size={20} strokeWidth={1.8} aria-hidden="true" />
-            </div>
-
-            <div className="min-w-0 flex-1 flex items-center gap-[var(--s2,8px)]">
-              <h1 className="t-page text-[var(--ink)] truncate">
-                {greeting}
-                {firstName ? (
-                  <>
-                    {language === 'ar' ? '، ' : ', '}
-                    <span className="text-[var(--brand-text)]">
-                      {firstName}
-                    </span>
-                  </>
-                ) : null}
-              </h1>
-              {!firstName && (
-                <span
-                  aria-hidden="true"
-                  className="w-2 h-2 rounded-full bg-[var(--pri)] shrink-0"
-                />
-              )}
-            </div>
+          <div className="min-w-0 flex-1 flex items-center text-start">
+            <h1 className="t-page text-[var(--ink)] truncate">
+              {greeting}
+              {firstName ? (
+                <>
+                  {language === 'ar' ? '، ' : ', '}
+                  <span className="text-[var(--brand-text)]">
+                    {firstName}
+                  </span>
+                </>
+              ) : null}
+            </h1>
           </div>
 
           {/* Navigation & Quick Action Controls */}
@@ -373,13 +356,9 @@ export const HomeShell: React.FC<HomeShellProps> = ({
                     {...triggerProps}
                     variant="outline"
                     size="md"
-                    icon={<Plus size={16} strokeWidth={2} aria-hidden="true" />}
                     className="whitespace-nowrap shrink-0"
                   >
-                    <span className="inline-flex items-center gap-[var(--btn-icon-gap,8px)] whitespace-nowrap">
-                      {strings.quickActions}
-                      <ChevronDown size={16} strokeWidth={2} aria-hidden="true" className="opacity-70" />
-                    </span>
+                    {strings.quickActions}
                   </AtriumButton>
                 )}
               />
@@ -390,24 +369,111 @@ export const HomeShell: React.FC<HomeShellProps> = ({
                 variant="primary"
                 size="md"
                 onClick={handleOpenDashboard}
-                icon={
-                  <ArrowUpRight size={16} strokeWidth={2} aria-hidden="true" className="rtl:-scale-x-100" />
-                }
-                iconPosition="right"
                 className="whitespace-nowrap shrink-0"
                 data-testid="home-open-dashboard-btn"
               >
-                <span className="inline-flex items-center gap-[var(--btn-icon-gap,8px)] whitespace-nowrap">
-                  <Activity size={16} strokeWidth={2} aria-hidden="true" className="opacity-90" />
-                  {dashboardLabel || strings.dashboardCta}
-                </span>
+                {dashboardLabel || strings.dashboardCta}
               </AtriumButton>
             )}
           </div>
         </header>
 
         <div className="flex flex-col gap-[var(--pod-gap,24px)] min-w-0">
-          {children}
+          {(() => {
+            type HeroRowElement = React.ReactElement<{
+              heroChildren?: React.ReactNode;
+              priorityChildren?: React.ReactNode;
+            }>;
+            type HistoryElement = React.ReactElement<{
+              inHeroSlot?: boolean;
+              className?: string;
+            }>;
+            type OperationalElement = React.ReactElement<{
+              className?: string;
+            }>;
+
+            const items = React.Children.toArray(children);
+            let heroRowEl: HeroRowElement | null = null;
+            let historyEl: HistoryElement | null = null;
+            let operationalEl: OperationalElement | null = null;
+            const otherItems: React.ReactNode[] = [];
+
+            for (const item of items) {
+              if (React.isValidElement(item)) {
+                const slot = (item.type as { __homeSlot?: string })?.__homeSlot;
+                if (slot === 'hero' && !heroRowEl) {
+                  heroRowEl = item as HeroRowElement;
+                  continue;
+                }
+                if (slot === 'history' && !historyEl) {
+                  historyEl = item as HistoryElement;
+                  continue;
+                }
+                if (slot === 'operational' && !operationalEl) {
+                  operationalEl = item as OperationalElement;
+                  continue;
+                }
+              }
+              otherItems.push(item);
+            }
+
+            if (heroRowEl && historyEl && operationalEl) {
+              const opHasPriority = Boolean(
+                (operationalEl.props as { displacedPriorityCard?: React.ReactNode })
+                  ?.displacedPriorityCard
+              );
+              const operationalNode =
+                !opHasPriority && heroRowEl.props.priorityChildren
+                  ? React.cloneElement(
+                      operationalEl as React.ReactElement<{
+                        displacedPriorityCard?: React.ReactNode;
+                        className?: string;
+                      }>,
+                      { displacedPriorityCard: heroRowEl.props.priorityChildren }
+                    )
+                  : operationalEl;
+
+              return (
+                <>
+                  <div
+                    data-testid="home-bento-grid"
+                    className="grid grid-cols-1 lg:grid-cols-2 gap-[var(--pod-gap,24px)] items-stretch min-w-0"
+                  >
+                    {/* Top Left: Configuration first, then Business Health Check in the exact same slot */}
+                    <div
+                      data-testid="home-row-hero"
+                      className="flex flex-col min-w-0 h-full"
+                    >
+                      {effectiveHeroSetupActive ? (
+                        <HomeHeroSetupCard
+                          category={homeCategory}
+                          progress={setupProgress}
+                          onStepAction={onSetupStepAction}
+                        />
+                      ) : (
+                        heroRowEl.props.heroChildren
+                      )}
+                    </div>
+
+                    {/* Top Right: Single Grouped Navigation Card sized beside the Hero card */}
+                    <div className="flex flex-col min-w-0 h-full">
+                      {operationalNode}
+                    </div>
+                  </div>
+
+                  {/* Bottom Full Width: Live History */}
+                  <div className="w-full min-w-0">
+                    {React.cloneElement(historyEl, {
+                      inHeroSlot: false,
+                    })}
+                  </div>
+                  {otherItems}
+                </>
+              );
+            }
+
+            return children;
+          })()}
         </div>
         </DashboardBentoFrame>
         </HomeSetupContext.Provider>

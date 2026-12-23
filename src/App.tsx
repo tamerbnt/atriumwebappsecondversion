@@ -2946,6 +2946,25 @@ export default function App() {
     closeOnboarding();
   };
 
+  const handleDevEnterMembership = useCallback(() => {
+    setIsIntroActive(false);
+    setIsDevCategoryPreview(false);
+    closeOnboarding();
+    const res = atriumActions.completeOnboarding({
+      fullName: 'Dev Owner',
+      email: 'dev@atrium.local',
+      businessName: 'Atrium Membership Dev',
+      category: 'membership_session',
+      branchName: 'Main Facility',
+      isTrial: true,
+    });
+    if (res && 'success' in res && res.success === false) {
+      return;
+    }
+    setHasEnteredWorkspace(true);
+    setScreenAction('home');
+  }, [closeOnboarding]);
+
   const runCurtainTransition = useCallback(
     (
       commitSwap: () => void,
@@ -3740,25 +3759,39 @@ export default function App() {
       <GlobalPrintRecoveryOverlay />
 
       {import.meta.env.DEV && !isAuthenticated && (
-        <button
-          type="button"
-          data-no-liquid="true"
-          data-testid="dev-bypass-categories-btn"
-          onClick={() => {
-            if (!showDevPreview) {
-              setIsIntroActive(false);
-              setIsDevCategoryPreview(true);
-            } else {
-              setIsDevCategoryPreview(false);
-            }
-          }}
-          className={`fixed z-[9955] h-9 px-3.5 rounded-full inline-flex items-center gap-2 text-[12px] font-semibold tracking-[0.01em] bg-[#181512]/88 hover:bg-[#241E1A] text-[#FAF5F0] border border-[#FF8F63]/40 backdrop-blur-md shadow-[0_8px_24px_rgba(0,0,0,0.45)] transition-colors cursor-pointer ${
-            showDevPreview ? 'bottom-4 start-4' : 'bottom-4 end-4'
+        <div
+          className={`fixed z-[9955] bottom-4 flex items-center gap-2 ${
+            showDevPreview ? 'start-4' : 'end-4'
           }`}
         >
-          <span className="w-2 h-2 rounded-full bg-[#FF8F63]" aria-hidden="true" />
-          <span>{showDevPreview ? 'Exit Dev Preview' : 'Dev: Categories'}</span>
-        </button>
+          <button
+            type="button"
+            data-no-liquid="true"
+            data-testid="dev-bypass-membership-btn"
+            onClick={handleDevEnterMembership}
+            className="h-9 px-3.5 rounded-full inline-flex items-center gap-2 text-[12px] font-semibold tracking-[0.01em] bg-[#CF5A2E]/92 hover:bg-[#E06839] text-[#FAF5F0] border border-[#FFB08E]/40 backdrop-blur-md shadow-[0_8px_24px_rgba(0,0,0,0.45)] transition-colors cursor-pointer"
+          >
+            <span className="w-2 h-2 rounded-full bg-[#FFE2D4]" aria-hidden="true" />
+            <span>Dev: Membership</span>
+          </button>
+          <button
+            type="button"
+            data-no-liquid="true"
+            data-testid="dev-bypass-categories-btn"
+            onClick={() => {
+              if (!showDevPreview) {
+                setIsIntroActive(false);
+                setIsDevCategoryPreview(true);
+              } else {
+                setIsDevCategoryPreview(false);
+              }
+            }}
+            className="h-9 px-3.5 rounded-full inline-flex items-center gap-2 text-[12px] font-semibold tracking-[0.01em] bg-[#181512]/88 hover:bg-[#241E1A] text-[#FAF5F0] border border-[#FF8F63]/40 backdrop-blur-md shadow-[0_8px_24px_rgba(0,0,0,0.45)] transition-colors cursor-pointer"
+          >
+            <span className="w-2 h-2 rounded-full bg-[#FF8F63]" aria-hidden="true" />
+            <span>{showDevPreview ? 'Exit Dev Preview' : 'Dev: Categories'}</span>
+          </button>
+        </div>
       )}
     </AppleOverscrollProvider>
     </MotionConfig>

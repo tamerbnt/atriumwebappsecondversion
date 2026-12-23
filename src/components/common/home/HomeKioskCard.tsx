@@ -1,9 +1,9 @@
 import React from 'react';
 import { ArrowUpRight } from 'lucide-react';
 import { setScreenAction } from '../../../services/store';
-import { AtriumButton } from '../../ui/AtriumButton';
 import type { HomeKioskConfig } from './homeTypes';
 import { useHomeAccess } from './HomeShell';
+import { useHomeNavGroup } from './HomeOperationalRow';
 
 export interface HomeKioskCardProps {
   config: HomeKioskConfig;
@@ -15,6 +15,7 @@ export const HomeKioskCard: React.FC<HomeKioskCardProps> = ({
   className = '',
 }) => {
   const { canAccessScreen } = useHomeAccess();
+  const inNavGroup = useHomeNavGroup();
 
   if (!canAccessScreen(config.targetScreen)) {
     return null;
@@ -28,86 +29,88 @@ export const HomeKioskCard: React.FC<HomeKioskCardProps> = ({
     }
   };
 
+  if (inNavGroup) {
+    return (
+      <button
+        type="button"
+        data-no-liquid="true"
+        data-sq="row"
+        data-sq-border="none"
+        onClick={handleLaunch}
+        data-testid={`home-kiosk-${config.id}`}
+        aria-label={config.ctaLabel || config.title}
+        className={`group/row w-full px-4 sm:px-5 py-3 flex items-center justify-between gap-3 text-start hover:bg-[var(--hover)] active:bg-[var(--hover)] transition-colors duration-150 cursor-pointer min-w-0 text-[var(--ink)] focus-visible:outline-2 focus-visible:outline-[var(--ink)] focus-visible:outline-offset-2 ${className}`}
+      >
+        <span className="text-[14px] font-semibold leading-[1.3] tracking-[-0.01em] text-[var(--ink)] truncate flex-1 min-w-0">
+          {config.title}
+        </span>
+
+        <span className="shrink-0 flex items-center gap-3">
+          <span className="text-[13px] font-medium tabular-nums text-[var(--text-3)] group-hover/row:text-[var(--ink)] transition-colors min-w-[2ch] text-end">
+            {config.metricValue}
+          </span>
+          <span
+            aria-hidden="true"
+            className="w-7 h-7 rounded-full inline-flex items-center justify-center text-[var(--text-3)] border border-transparent group-hover/row:text-[var(--ink)] group-hover/row:bg-[var(--card)] group-hover/row:border-[var(--line)] transition-all duration-200"
+          >
+            <ArrowUpRight
+              size={15}
+              strokeWidth={2}
+              className="transition-transform duration-200 ease-out group-hover/row:translate-x-[1.5px] group-hover/row:-translate-y-[1.5px] rtl:scale-x-[-1] rtl:group-hover/row:-translate-x-[1.5px]"
+            />
+          </span>
+        </span>
+      </button>
+    );
+  }
+
   return (
     <div
-      data-sq="card"
+      data-sq="panel"
       data-sq-border="solid"
-      className={`flex-1 sq-elev-card bg-[var(--kiosk-bg)] p-[var(--card-pad,20px)] card-opt border border-[var(--kiosk-bdr)] [--sq-stroke:var(--kiosk-bdr)] hover:[--sq-stroke:color-mix(in_srgb,var(--kiosk-pill-fg)_30%,var(--kiosk-bdr))] transition-colors duration-200 text-[var(--kiosk-ink)] relative overflow-hidden flex flex-col justify-between group/kiosk ${className}`}
+      className={`flex-1 rounded-[var(--r-panel,24px)] sq-elev-card bg-[var(--card)] [--sq-stroke:var(--sq-stroke-card)] p-[var(--card-pad,20px)] card-opt transition-colors duration-200 text-[var(--ink)] text-start relative overflow-hidden flex flex-col justify-between gap-[var(--s4,16px)] ${className}`}
       data-testid={`home-kiosk-${config.id}`}
     >
-      {/* Subtle architectural sparkline backdrop in palette accent tokens */}
-      <div
-        aria-hidden="true"
-        className="absolute -right-4 -bottom-4 opacity-35 group-hover/kiosk:opacity-60 transition-opacity pointer-events-none"
-      >
-        <svg width="160" height="84" viewBox="0 0 140 80" fill="none">
-          <path
-            d="M8 58 L38 40 L68 48 L98 20 L132 25"
-            stroke="var(--pri)"
-            strokeWidth="3"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-          <path
-            d="M12 66 L44 52 L74 58 L106 32 L134 36"
-            stroke="var(--bar-solid, var(--bar))"
-            strokeWidth="1.75"
-            strokeOpacity="0.65"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-        </svg>
-      </div>
-
       <div className="relative z-10 flex flex-col gap-[var(--s4,16px)]">
-        <div className="flex items-center justify-between gap-[var(--s3,12px)]">
-          <div className="flex items-center gap-[var(--card-head-gap,12px)] min-w-0 flex-1">
-            <span
-              data-sq="tile"
-              data-sq-border="solid"
-              className="relative w-[var(--tile-md,40px)] h-[var(--tile-md,40px)] bg-[color-mix(in_srgb,var(--kiosk-pill-fg)_12%,var(--kiosk-chip-bg))] border border-[var(--kiosk-chip-bdr)] [--sq-stroke:color-mix(in_srgb,var(--kiosk-pill-fg)_26%,var(--kiosk-chip-bdr))] text-[var(--kiosk-pill-fg)] flex items-center justify-center shrink-0"
-            >
-              {config.icon}
+        <div className="flex items-baseline justify-between gap-3">
+          <div className="min-w-0 flex-1 flex flex-col items-start text-start gap-1">
+            <span className="text-[11px] font-semibold tracking-[0.08em] uppercase text-[var(--muted)] block truncate">
+              {config.eyebrow}
             </span>
-            <div className="min-w-0 flex-1 flex flex-col gap-[var(--title-cap-gap,2px)]">
-              <span className="t-small text-[var(--kiosk-pill-fg)] block truncate">
-                {config.eyebrow}
-              </span>
-              <h3 className="t-pod text-[var(--kiosk-ink)] truncate">
-                {config.title}
-              </h3>
-            </div>
+            <h3 className="font-display rtl:[font-family:'Cairo',var(--font-display)] font-bold text-[clamp(1.5rem,2.4vw,2rem)] leading-[1.05] text-[var(--ink)] uppercase truncate">
+              {config.title}
+            </h3>
           </div>
 
-          <div className="text-end shrink-0 flex flex-col gap-[var(--title-cap-gap,2px)]">
-            <span className="t-kpi-m text-[var(--kiosk-pill-fg)] tabular-nums block">
+          <div className="text-end shrink-0 flex flex-col gap-[2px]">
+            <span className="font-display rtl:[font-family:'Cairo',var(--font-ui)] font-bold text-[26px] leading-[1.08] text-[var(--ink)] tabular-nums block">
               {config.metricValue}
             </span>
-            <span className="t-cap text-[var(--kiosk-dim)] block whitespace-nowrap">
+            <span className="text-[12px] text-[var(--text-3)] block whitespace-nowrap">
               {config.metricLabel}
             </span>
           </div>
         </div>
 
         {config.items.length > 0 && (
-          <ul className="divide-y divide-[var(--kiosk-bdr)] border-t border-b border-[var(--kiosk-bdr)]">
+          <ul className="divide-y divide-[var(--line)] border-t border-[var(--line)]">
             {config.items.slice(0, 3).map((item) => (
               <li
                 key={item.id}
-                className="py-[var(--s2,8px)] flex items-center justify-between gap-[var(--s3,12px)]"
+                className="py-[var(--s2,8px)] flex items-baseline justify-between gap-3"
               >
-                <div className="min-w-0 flex-1 flex flex-col gap-[var(--title-cap-gap,2px)]">
-                  <span className="t-label text-[var(--kiosk-ink)] truncate block">
+                <div className="min-w-0 flex-1 flex flex-col gap-[2px]">
+                  <span className="text-[13.5px] font-medium text-[var(--ink)] truncate block">
                     {item.primary}
                   </span>
                   {item.secondary && (
-                    <span className="t-cap text-[var(--kiosk-mut)] truncate block tabular-nums">
+                    <span className="text-[12px] text-[var(--text-3)] truncate block tabular-nums">
                       {item.secondary}
                     </span>
                   )}
                 </div>
                 {item.trailing && (
-                  <span className="t-label font-semibold text-[var(--kiosk-pill-fg)] tabular-nums whitespace-nowrap shrink-0">
+                  <span className="text-[12.5px] font-semibold text-[var(--ink)] tabular-nums whitespace-nowrap shrink-0">
                     {item.trailing}
                   </span>
                 )}
@@ -117,19 +120,15 @@ export const HomeKioskCard: React.FC<HomeKioskCardProps> = ({
         )}
       </div>
 
-      <div className="relative z-10 pt-[var(--footer-gap,16px)] flex items-center justify-end">
-        <AtriumButton
-          variant="primary"
-          size="md"
+      <div className="relative z-10 pt-[var(--s3,12px)] border-t border-[var(--line)] flex items-center justify-start">
+        <button
+          type="button"
+          data-no-liquid="true"
           onClick={handleLaunch}
-          icon={
-            <ArrowUpRight size={16} strokeWidth={2} aria-hidden="true" className="rtl:-scale-x-100" />
-          }
-          iconPosition="right"
-          className="whitespace-nowrap shrink-0"
+          className="atr-setup-cta min-h-[40px] px-6 py-2 rounded-full text-[13.5px] font-semibold inline-flex items-center justify-center cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-[var(--ink)] focus-visible:outline-offset-2"
         >
           {config.ctaLabel}
-        </AtriumButton>
+        </button>
       </div>
     </div>
   );

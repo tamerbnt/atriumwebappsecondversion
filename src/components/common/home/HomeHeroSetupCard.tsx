@@ -1,13 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  ArrowUpRight,
-  CheckCircle2,
-  ChevronLeft,
-  ChevronRight,
-  Settings,
-  Sparkles,
-  X,
-} from 'lucide-react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Spring, ZETA } from '../../../atrium/motion/spring';
 import { motion } from '../../../atrium/motion/env';
 import {
@@ -19,8 +10,7 @@ import {
 import type { BusinessCategory, HomeSetupProgress, HomeSetupStep } from '../../../types/index';
 import { useTranslation } from '../../../utils/useTranslation';
 import { checkReducedMotion } from '../../ui/kinetic/kineticMotion';
-import { V7HeroSetupArtwork } from '../V7MembershipArtwork';
-import { getHomeStrings } from './homeLocalization';
+import { getHomeStrings, l3 } from './homeLocalization';
 
 export type SetupCardMode = 'setup_steps' | 'celebration' | 'priority_fallback';
 
@@ -79,8 +69,6 @@ export const HomeHeroSetupCard: React.FC<HomeHeroSetupCardProps> = ({
   );
 
   const steps = progress.steps || [];
-  const accentToken = 'var(--brand-on-dark, var(--logo, #FF8F63))';
-  const okToken = 'var(--atr-setup-ok, #6EE7B7)';
 
   const mode: SetupCardMode =
     progress.isComplete && progress.isDismissed
@@ -419,37 +407,32 @@ export const HomeHeroSetupCard: React.FC<HomeHeroSetupCardProps> = ({
   ) => {
     const parts = splitAccentHeadline(step.title);
     return (
-      <div className="flex flex-col items-center text-center w-full max-w-[44ch] mx-auto">
-        <div className="inline-flex items-center gap-2 text-[11px] font-semibold tracking-[0.08em] uppercase text-[var(--hero-b)] mb-2">
-          <span
-            aria-hidden="true"
-            className="w-1.5 h-1.5 rounded-full shrink-0"
-            style={{ backgroundColor: step.completed ? okToken : accentToken }}
-          />
+      <div className="flex flex-col items-start text-start w-full gap-1.5">
+        <div className="inline-flex items-baseline gap-2 text-[11px] font-semibold tracking-[0.08em] uppercase text-[var(--muted)]">
           <span>
             {step.completed ? strings.setupConfiguredBadge : strings.setupActionNeededBadge}
           </span>
-          <span aria-hidden="true" className="text-[var(--hero-m)] opacity-60">
+          <span aria-hidden="true" className="text-[var(--text-3)] opacity-60">
             ·
           </span>
-          <span className="tabular-nums text-[var(--hero-m)]">
+          <span className="tabular-nums text-[var(--text-3)]">
             {stepIdx + 1}/{steps.length}
           </span>
         </div>
 
         <h3
           style={{ textWrap: 'balance' }}
-          className="font-display rtl:[font-family:'Cairo',var(--font-display)] text-[22px] sm:text-[34px] font-bold leading-[1.04] rtl:leading-[1.22] tracking-[0.02em] ltr:uppercase text-[var(--hero-t)]"
+          className="font-display rtl:[font-family:'Cairo',var(--font-display)] text-[clamp(1.4rem,2.1vw,1.85rem)] font-bold leading-[1.06] rtl:leading-[1.2] tracking-[-0.015em] ltr:uppercase text-[var(--ink)]"
         >
           {parts.prefix ? <span>{parts.prefix} </span> : null}
-          <span style={{ color: accentToken }}>{parts.accent}</span>
+          <span>{parts.accent}</span>
         </h3>
 
-        <p className="mt-2 text-[13.5px] leading-[1.45] text-[var(--hero-b)] max-w-[38ch] line-clamp-1">
+        <p className="text-[13px] leading-[1.4] text-[var(--muted)] max-w-[44ch] line-clamp-2">
           {step.description}
         </p>
 
-        <div className="mt-5 flex items-center justify-center">
+        <div className="mt-1.5 flex items-center justify-start">
           <button
             type="button"
             data-no-liquid="true"
@@ -459,27 +442,9 @@ export const HomeHeroSetupCard: React.FC<HomeHeroSetupCardProps> = ({
             aria-hidden={!isInteractiveSlide}
             data-testid={isInteractiveSlide ? `home-setup-step-${step.id}` : undefined}
             onClick={isInteractiveSlide ? () => handleStepClick(step) : undefined}
-            className="atr-setup-cta min-h-[44px] px-7 py-2.5 rounded-full text-[14px] font-semibold tracking-[0.01em] inline-flex items-center justify-center gap-2.5 cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--hero-t)] focus-visible:outline-offset-2"
+            className="atr-setup-cta min-h-[34px] px-4 py-1.5 rounded-full text-[12.5px] font-semibold tracking-[0.01em] inline-flex items-center justify-center cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--ink)] focus-visible:outline-offset-2"
           >
-            <span>{step.actionLabel}</span>
-            <span className="atr-setup-cta-arrow-slot" aria-hidden="true">
-              <span className="atr-setup-cta-arrow-lead">
-                <ArrowUpRight
-                  size={16}
-                  strokeWidth={2}
-                  aria-hidden="true"
-                  className="rtl:-scale-x-100 shrink-0"
-                />
-              </span>
-              <span className="atr-setup-cta-arrow-trail">
-                <ArrowUpRight
-                  size={16}
-                  strokeWidth={2}
-                  aria-hidden="true"
-                  className="rtl:-scale-x-100 shrink-0"
-                />
-              </span>
-            </span>
+            {step.actionLabel}
           </button>
         </div>
       </div>
@@ -493,7 +458,6 @@ export const HomeHeroSetupCard: React.FC<HomeHeroSetupCardProps> = ({
       aria-label={strings.setupCarouselAria}
       data-guide-target="home-setup-pod"
       data-no-edge-nav="true"
-      data-surface="dark"
       data-sq="panel"
       data-sq-border="solid"
       {...rootTestProps}
@@ -509,61 +473,35 @@ export const HomeHeroSetupCard: React.FC<HomeHeroSetupCardProps> = ({
       onPointerMove={handlePointerMove}
       onPointerUp={finishPointerDrag}
       onPointerCancel={finishPointerDrag}
-      className={`atr-setup-card relative h-full min-h-[300px] sm:min-h-[310px] rounded-[var(--r-panel,24px)] sq-elev-card overflow-hidden flex flex-col justify-between text-[var(--hero-t)] select-none touch-pan-y shadow-[0_18px_42px_-24px_rgba(0,0,0,0.65)] ${className}`}
+      className={`atr-setup-card relative h-full min-h-[220px] rounded-[var(--r-panel,24px)] sq-elev-card bg-[var(--card)] [--sq-stroke:var(--sq-stroke-card)] p-4 sm:p-5 overflow-hidden flex flex-col justify-between gap-3 text-[var(--ink)] text-start select-none touch-pan-y ${className}`}
     >
-      {/* Single Memoized Static Full-Bleed V7 Obsidian Backdrop (persistent across all palettes) */}
-      <V7HeroSetupArtwork
-        category={category}
-        completedCount={progress.completedCount}
-        totalCount={progress.totalCount}
-        isRtl={isRtl}
-        isCelebration={mode === 'celebration'}
-        className="absolute inset-0 w-full h-full z-0"
-      />
-
       {networkMode === 'force_skeleton' ? (
-        <div className="relative z-10 flex-1 p-6 flex flex-col justify-between animate-pulse">
+        <div className="relative z-10 flex-1 flex flex-col justify-between gap-4 animate-pulse">
           <div className="flex items-center justify-between gap-3">
-            <div className="h-4 w-24 rounded bg-[color-mix(in_srgb,var(--hero-t)_12%,transparent)]" />
+            <div className="h-4 w-24 rounded bg-[var(--line)]" />
             <div className="flex items-center gap-1.5">
               {Array.from({ length: Math.max(1, progress.totalCount || steps.length || 5) }).map((_, i) => (
-                <div key={i} className="h-1.5 w-6 rounded-full bg-[color-mix(in_srgb,var(--hero-t)_12%,transparent)]" />
+                <div key={i} className="h-1.5 w-6 rounded-full bg-[var(--line)]" />
               ))}
             </div>
-            <div className="w-10 h-10 rounded-full bg-[color-mix(in_srgb,var(--hero-t)_12%,transparent)]" />
+            <div className="h-6 w-20 rounded-full bg-[var(--line)]" />
           </div>
-          <div className="my-auto flex flex-col items-center gap-3">
-            <div className="h-8 w-52 rounded bg-[color-mix(in_srgb,var(--hero-t)_14%,transparent)]" />
-            <div className="h-4 w-64 rounded bg-[color-mix(in_srgb,var(--hero-t)_10%,transparent)]" />
-            <div className="mt-3 h-11 w-40 rounded-full bg-[color-mix(in_srgb,var(--hero-t)_18%,transparent)]" />
+          <div className="my-auto flex flex-col items-start gap-3">
+            <div className="h-8 w-52 rounded bg-[var(--line)]" />
+            <div className="h-4 w-64 rounded bg-[var(--line)] opacity-70" />
+            <div className="mt-2 h-10 w-36 rounded-full bg-[var(--line)]" />
           </div>
-          <div className="h-2" />
+          <div className="h-6" />
         </div>
       ) : (
         <>
-          {/* Top HUD: Progress Fraction · Interactive Step Segments · Settings Action */}
-          <div className="relative z-20 px-4 sm:px-6 pt-4 sm:pt-5 flex flex-wrap sm:flex-nowrap items-center justify-between gap-x-2 gap-y-1">
-            <div className="flex items-center gap-2 shrink-0 whitespace-nowrap text-[12px] font-semibold tracking-[0.04em] text-[var(--hero-b)] tabular-nums">
-              {mode === 'celebration' ? (
-                <CheckCircle2
-                  size={16}
-                  strokeWidth={2.2}
-                  data-icon-role="status-check"
-                  aria-hidden="true"
-                  style={{ color: okToken }}
-                />
-              ) : (
-                <Sparkles
-                  size={16}
-                  strokeWidth={2}
-                  aria-hidden="true"
-                  style={{ color: accentToken }}
-                />
-              )}
-              <span className="text-[var(--hero-t)]">
+          {/* Top Metadata Row: Progress Fraction · Step Segments · Text Settings Action */}
+          <div className="relative z-20 flex flex-wrap sm:flex-nowrap items-center justify-between gap-3">
+            <div className="flex items-baseline gap-2 shrink-0 whitespace-nowrap text-[11px] font-semibold tracking-[0.08em] uppercase text-[var(--muted)] tabular-nums">
+              <span className="text-[var(--ink)]">
                 {progress.completedCount}/{progress.totalCount}
               </span>
-              <span aria-hidden="true" className="text-[var(--hero-m)] opacity-60">
+              <span aria-hidden="true" className="text-[var(--text-3)] opacity-60">
                 ·
               </span>
               <span>{progress.percent}%</span>
@@ -573,7 +511,7 @@ export const HomeHeroSetupCard: React.FC<HomeHeroSetupCardProps> = ({
               <div
                 role="tablist"
                 aria-label={strings.setupPodTitle}
-                className="order-3 basis-full sm:order-none sm:basis-auto flex items-center justify-center"
+                className="order-3 basis-full sm:order-none sm:basis-auto flex items-center justify-start sm:justify-center"
               >
                 {steps.map((step, idx) => {
                   const isCurrent = idx === safeIndex;
@@ -597,18 +535,18 @@ export const HomeHeroSetupCard: React.FC<HomeHeroSetupCardProps> = ({
                             : -1;
                         goToStep(idx, dir, true);
                       }}
-                      className="min-h-[40px] px-1 flex items-center justify-center cursor-pointer group/seg focus-visible:outline-2 focus-visible:outline-[var(--hero-t)] focus-visible:outline-offset-2 rounded"
+                      className="min-h-[28px] px-1 flex items-center justify-center cursor-pointer group/seg focus-visible:outline-2 focus-visible:outline-[var(--ink)] focus-visible:outline-offset-2 rounded"
                     >
                       <span
-                        className="block h-[4px] rounded-full transition-all duration-200 group-hover/seg:opacity-100"
+                        className="block h-[3px] rounded-full transition-all duration-200 group-hover/seg:opacity-100"
                         style={{
-                          width: isCurrent ? '26px' : '16px',
+                          width: isCurrent ? '24px' : '14px',
                           backgroundColor: isCurrent
-                            ? 'color-mix(in srgb, var(--brand-on-dark, var(--logo)) 42%, #FFFFFF)'
+                            ? 'var(--ink)'
                             : step.completed
-                            ? accentToken
-                            : 'color-mix(in srgb, var(--brand-on-dark, var(--logo)) 28%, rgba(255, 255, 255, 0.18))',
-                          opacity: isCurrent ? 1 : step.completed ? 0.88 : 0.72,
+                            ? 'var(--muted)'
+                            : 'var(--line)',
+                          opacity: isCurrent ? 1 : step.completed ? 0.72 : 1,
                         }}
                       />
                     </button>
@@ -624,75 +562,43 @@ export const HomeHeroSetupCard: React.FC<HomeHeroSetupCardProps> = ({
               aria-label={strings.setupSettingsAria}
               title={strings.setupEditInSettings}
               onClick={() => openSettingsTabAction('business_fiscal')}
-              className="atr-setup-ghost w-10 h-10 rounded-full flex items-center justify-center cursor-pointer shrink-0 focus-visible:outline-2 focus-visible:outline-[var(--hero-t)] focus-visible:outline-offset-2"
+              className="atr-setup-ghost h-[28px] px-2.5 rounded-full text-[11.5px] font-medium whitespace-nowrap flex items-center justify-center cursor-pointer shrink-0 focus-visible:outline-2 focus-visible:outline-[var(--ink)] focus-visible:outline-offset-2"
             >
-              <Settings size={16} strokeWidth={2} aria-hidden="true" />
+              {l3(language, 'Paramètres', 'Settings', 'الإعدادات')}
             </button>
           </div>
 
-          {/* Center Stage: Single-Step Carousel or Completion Celebration */}
+          {/* Main Stage: Flush-Start Step Slide or Celebration */}
           {mode === 'celebration' ? (
-            <div className="relative z-10 flex-1 flex flex-col items-center justify-center text-center px-6 sm:px-10 py-5">
-              <div
-                className="inline-flex items-center gap-2 text-[11px] font-semibold tracking-[0.08em] uppercase mb-2"
-                style={{ color: okToken }}
-              >
-                <CheckCircle2
-                  size={16}
-                  strokeWidth={2.2}
-                  data-icon-role="status-check"
-                  aria-hidden="true"
-                />
-                <span className="tabular-nums">
-                  {progress.completedCount}/{progress.totalCount} · {progress.percent}%
-                </span>
+            <div className="relative z-10 flex-1 flex flex-col items-start justify-center text-start gap-2.5 my-auto py-1">
+              <div className="text-[11px] font-semibold tracking-[0.08em] uppercase text-[var(--muted)] tabular-nums">
+                {progress.completedCount}/{progress.totalCount} · {progress.percent}%
               </div>
 
               <h3
                 style={{ textWrap: 'balance' }}
-                className="font-display rtl:[font-family:'Cairo',var(--font-display)] text-[30px] sm:text-[36px] font-bold leading-[1.02] rtl:leading-[1.2] tracking-[0.02em] ltr:uppercase text-[var(--hero-t)]"
+                className="font-display rtl:[font-family:'Cairo',var(--font-display)] text-[clamp(1.75rem,3vw,2.5rem)] font-bold leading-[1.02] rtl:leading-[1.2] tracking-[-0.01em] ltr:uppercase text-[var(--ink)]"
               >
                 {celebrationParts.prefix ? (
                   <span>{celebrationParts.prefix} </span>
                 ) : null}
-                <span style={{ color: accentToken }}>{celebrationParts.accent}</span>
+                <span>{celebrationParts.accent}</span>
               </h3>
 
-              <p className="mt-2 text-[13.5px] leading-[1.45] text-[var(--hero-b)] max-w-[38ch] line-clamp-1">
+              <p className="text-[13.5px] leading-[1.5] text-[var(--muted)] max-w-[46ch] line-clamp-2">
                 {strings.setupCelebrationSubtitle}
               </p>
 
-              <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
+              <div className="mt-2 flex flex-wrap items-center justify-start gap-2.5">
                 <button
                   type="button"
                   data-no-liquid="true"
                   data-no-drag="true"
                   data-sound="select"
                   onClick={() => openSettingsTabAction('business_fiscal')}
-                  className="atr-setup-cta min-h-[44px] px-6 py-2.5 rounded-full text-[14px] font-semibold inline-flex items-center justify-center gap-2.5 cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--hero-t)] focus-visible:outline-offset-2"
+                  className="atr-setup-cta min-h-[40px] px-6 py-2 rounded-full text-[13.5px] font-semibold inline-flex items-center justify-center cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--ink)] focus-visible:outline-offset-2"
                 >
-                  <span className="atr-setup-cta-gear" aria-hidden="true">
-                    <Settings size={16} strokeWidth={2} aria-hidden="true" />
-                  </span>
-                  <span>{strings.setupEditInSettings}</span>
-                  <span className="atr-setup-cta-arrow-slot" aria-hidden="true">
-                    <span className="atr-setup-cta-arrow-lead">
-                      <ArrowUpRight
-                        size={16}
-                        strokeWidth={2}
-                        aria-hidden="true"
-                        className="rtl:-scale-x-100 shrink-0"
-                      />
-                    </span>
-                    <span className="atr-setup-cta-arrow-trail">
-                      <ArrowUpRight
-                        size={16}
-                        strokeWidth={2}
-                        aria-hidden="true"
-                        className="rtl:-scale-x-100 shrink-0"
-                      />
-                    </span>
-                  </span>
+                  {strings.setupEditInSettings}
                 </button>
 
                 <button
@@ -701,21 +607,20 @@ export const HomeHeroSetupCard: React.FC<HomeHeroSetupCardProps> = ({
                   data-no-drag="true"
                   data-testid="home-setup-dismiss-btn"
                   onClick={() => atriumActions.dismissSetupBanner()}
-                  className="atr-setup-ghost min-h-[40px] px-4 py-2 rounded-full text-[13px] font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--hero-t)] focus-visible:outline-offset-2"
+                  className="atr-setup-ghost min-h-[40px] px-4 py-2 rounded-full text-[13px] font-medium inline-flex items-center justify-center cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--ink)] focus-visible:outline-offset-2"
                 >
-                  <X size={16} strokeWidth={2} aria-hidden="true" />
-                  <span>{strings.setupDismiss}</span>
+                  {strings.setupDismiss}
                 </button>
               </div>
             </div>
           ) : (
-            <div className="relative z-10 flex-1 flex items-center justify-center px-12 sm:px-14 pb-6 pt-2 overflow-hidden">
+            <div className="relative z-10 flex-1 flex items-center justify-start overflow-hidden my-auto py-1">
               {exitingState && (
                 <div
                   key={`exit-${exitingState.key}`}
                   ref={exitingRef}
                   aria-hidden="true"
-                  className="pointer-events-none absolute inset-x-12 sm:inset-x-14 flex items-center justify-center will-change-transform"
+                  className="pointer-events-none absolute inset-x-0 flex items-center justify-start will-change-transform"
                 >
                   {renderStepSlide(exitingState.step, exitingState.index, false)}
                 </div>
@@ -724,7 +629,7 @@ export const HomeHeroSetupCard: React.FC<HomeHeroSetupCardProps> = ({
               {activeStep && (
                 <div
                   ref={incomingRef}
-                  className="w-full flex items-center justify-center will-change-transform"
+                  className="w-full flex items-center justify-start will-change-transform"
                 >
                   {renderStepSlide(activeStep, safeIndex, true)}
                 </div>
@@ -732,57 +637,36 @@ export const HomeHeroSetupCard: React.FC<HomeHeroSetupCardProps> = ({
             </div>
           )}
 
-          {/* Branded Horizontal Edge Scroll Buttons (.atr-edge-fab) */}
-          {mode === 'setup_steps' && steps.length > 1 && (() => {
-            const showEdgeNav = isHovered || isFocusedInside;
-            return (
-              <>
-                <div dir="ltr" className="absolute left-3 top-1/2 -translate-y-1/2 z-20 flex items-center justify-start pointer-events-none">
-                  <button
-                    type="button"
-                    className="atr-edge-fab"
-                    data-edge-nav="left"
-                    data-visible={showEdgeNav ? 'true' : 'false'}
-                    aria-hidden={!showEdgeNav}
-                    tabIndex={showEdgeNav ? 0 : -1}
-                    data-no-liquid="true"
-                    data-no-drag="true"
-                    aria-label={leftAria}
-                    onClick={() => handleEdgeNav('left')}
-                  >
-                    <span className="atr-edge-fab-ico" aria-hidden="true">
-                      <ChevronLeft size={16} strokeWidth={2} />
-                    </span>
-                    <span className="atr-edge-fab-lab" dir="auto">
-                      {leftLabel}
-                    </span>
-                  </button>
-                </div>
-
-                <div dir="ltr" className="absolute right-3 top-1/2 -translate-y-1/2 z-20 flex items-center justify-end pointer-events-none">
-                  <button
-                    type="button"
-                    className="atr-edge-fab"
-                    data-edge-nav="right"
-                    data-visible={showEdgeNav ? 'true' : 'false'}
-                    aria-hidden={!showEdgeNav}
-                    tabIndex={showEdgeNav ? 0 : -1}
-                    data-no-liquid="true"
-                    data-no-drag="true"
-                    aria-label={rightAria}
-                    onClick={() => handleEdgeNav('right')}
-                  >
-                    <span className="atr-edge-fab-ico" aria-hidden="true">
-                      <ChevronRight size={16} strokeWidth={2} />
-                    </span>
-                    <span className="atr-edge-fab-lab" dir="auto">
-                      {rightLabel}
-                    </span>
-                  </button>
-                </div>
-              </>
-            );
-          })()}
+          {/* Bottom Step Navigation Strip (matches HomeAnchorCard divider rhythm) */}
+          {mode === 'setup_steps' && steps.length > 1 && (
+            <div className="relative z-20 pt-2.5 border-t border-[var(--line)] flex items-center justify-between gap-3">
+              <span className="text-[11.5px] text-[var(--text-3)] tabular-nums truncate">
+                {activeStep?.title}
+              </span>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  data-no-liquid="true"
+                  data-no-drag="true"
+                  aria-label={leftAria}
+                  onClick={() => handleEdgeNav('left')}
+                  className="atr-setup-ghost h-[28px] px-2.5 rounded-full text-[11.5px] font-medium cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--ink)] focus-visible:outline-offset-2"
+                >
+                  {leftLabel}
+                </button>
+                <button
+                  type="button"
+                  data-no-liquid="true"
+                  data-no-drag="true"
+                  aria-label={rightAria}
+                  onClick={() => handleEdgeNav('right')}
+                  className="atr-setup-ghost h-[28px] px-2.5 rounded-full text-[11.5px] font-medium cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--ink)] focus-visible:outline-offset-2"
+                >
+                  {rightLabel}
+                </button>
+              </div>
+            </div>
+          )}
         </>
       )}
     </div>

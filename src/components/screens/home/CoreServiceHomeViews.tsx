@@ -37,6 +37,7 @@ import {
   selectCurrentEduAdmissionsFromState,
   selectCurrentEduEnrollmentsFromState,
   setScreenAction,
+  selectMemberAction,
   openWebsiteInboxAction,
 } from '../../../services/store';
 import { useTranslation } from '../../../utils/useTranslation';
@@ -50,10 +51,16 @@ import {
   HomePreviewCard,
   HomeKioskCard,
   HomeAnchorCard,
+  HomeHealthCard,
   HomePreviewRow,
   HomeQuickAction,
   CATEGORY_HOME_RATIO,
   l3,
+} from '../../common/home';
+import type {
+  HomeHealthCheckItem,
+  HomeHealthDropdownItem,
+  HomeHealthState,
 } from '../../common/home';
 import {
   buildAppointmentHistorique,
@@ -100,6 +107,8 @@ export const MembershipHomeView: React.FC<HomeViewProps> = ({
     staff,
     checkIns,
     sales,
+    networkMode,
+    isSyncing,
   } = useAtriumSelector(
     (s) => {
       const cfg = selectCurrentBusinessConfigFromState(s);
@@ -115,6 +124,8 @@ export const MembershipHomeView: React.FC<HomeViewProps> = ({
         staff: selectCurrentStaffFromState(s),
         checkIns: selectCurrentMemberCheckInsFromState(s),
         sales: selectCurrentSalesFromState(s),
+        networkMode: s.networkMode || 'online',
+        isSyncing: Boolean(s.isSyncing),
       };
     },
     shallowEqualObjects
@@ -152,6 +163,410 @@ export const MembershipHomeView: React.FC<HomeViewProps> = ({
       .sort((a, b) => a.daysLeft - b.daysLeft);
     return upcoming[0] || null;
   }, [members]);
+
+  const membershipHealth = useMemo(() => {
+    const now = Date.now();
+    const openMember = (memberId: string) => {
+      selectMemberAction(memberId);
+      setScreenAction('members');
+    };
+
+    const expiredMembers = members.filter((m) => m.status === 'Expired');
+    const expiringSoonMembers = members
+      .filter((m) => m.status === 'Active' && m.expirationDate)
+      .map((m) => ({
+        member: m,
+        daysLeft: Math.ceil((new Date(m.expirationDate!).getTime() - now) / 86400000),
+      }))
+      .filter((x) => Number.isFinite(x.daysLeft) && x.daysLeft >= 0 && x.daysLeft <= passExpiryWarningDays)
+      .sort((a, b) => a.daysLeft - b.daysLeft);
+
+    const blockedCheckIns = checkIns.filter(
+      (ci) => ci.accessStatus !== 'Granted' && ci.accessStatus !== 'Warning_Expiring'
+    );
+    const warningCheckIns = checkIns.filter(
+      (ci) => ci.accessStatus === 'Warning_Expiring'
+    );
+
+    const pendingLeads = leads.filter((l) => l.status === 'Pending');
+    const outOfStockProducts = products.filter((p) => p.stockQuantity <= 0);
+    const lowStockProducts = products.filter(
+      (p) => p.stockQuantity > 0 && p.stockQuantity <= p.reorderLevel
+    );
+    const fullClasses = schedule.filter((ev) => ev.capacity > 0 && ev.enrolledCount >= ev.capacity);
+
+    // Build sorted Members at Risk dropdown list (blocked -> expired -> expiring soon)
+    const seenIds = new Set<string>();
+    const atRiskItems: HomeHealthDropdownItem[] = [];
+
+    for (const ci of blockedCheckIns) {
+      const matched = members.find(
+        (m) => m.id === ci.memberId || m.fullName.toLowerCase() === ci.memberName.toLowerCase()
+      );
+      const key = matched ? matched.id : `ci-${ci.id}`;
+      if (seenIds.has(key)) continue;
+      seenIds.add(key);
+      atRiskItems.push({
+        id: key,
+        primary: matched?.fullName || ci.memberName,
+        secondary: [
+          ci.planName || matched?.membershipPlanName,
+          ci.timestamp?.slice(11, 16),
+        ]
+          .filter(Boolean)
+          .join(' · '),
+        trailing: l3(language, 'Bloqué', 'Blocked', 'محظور'),
+        state: 'unhealthy',
+        onClick: () => {
+          if (matched) {
+            openMember(matched.id);
+          } else {
+            setScreenAction('history');
+          }
+        },
+      });
+    }
+
+    for (const m of expiredMembers) {
+      if (seenIds.has(m.id)) continue;
+      seenIds.add(m.id);
+      atRiskItems.push({
+        id: m.id,
+        primary: m.fullName,
+        secondary: [m.membershipPlanName, m.expirationDate?.slice(0, 10)]
+          .filter(Boolean)
+          .join(' · '),
+        trailing: l3(language, 'Expiré', 'Expired', 'منتهي'),
+        state: 'unhealthy',
+        onClick: () => openMember(m.id),
+      });
+    }
+
+    for (const { member: m, daysLeft } of expiringSoonMembers) {
+      if (seenIds.has(m.id)) continue;
+      seenIds.add(m.id);
+      atRiskItems.push({
+        id: m.id,
+        primary: m.fullName,
+        secondary: [m.membershipPlanName, m.expirationDate?.slice(0, 10)]
+          .filter(Boolean)
+          .join(' · '),
+        trailing:
+          daysLeft === 0
+            ? l3(language, "Aujourd'hui", 'Today', 'اليوم')
+            : l3(language, `Dans ${daysLeft} j`, `${daysLeft}d left`, `${daysLeft} يوم`),
+        state: 'attention',
+        onClick: () => openMember(m.id),
+      });
+    }
+
+    const pendingLeadItems: HomeHealthDropdownItem[] = pendingLeads.map((l) => ({
+      id: l.id,
+      primary: l.fullName,
+      secondary: [l.preferredPlanName || l.source, l.phoneNumber].filter(Boolean).join(' · '),
+      trailing: l3(language, 'En attente', 'Pending', 'منتظر'),
+      state: pendingLeads.length >= 5 ? 'unhealthy' : 'attention',
+      onClick: () => openWebsiteInboxAction('inquiries'),
+    }));
+
+    // 1. App Sync check
+    const isOffline = networkMode === 'offline';
+    const appState: HomeHealthState = isOffline
+      ? 'unhealthy'
+      : isSyncing
+      ? 'attention'
+      : 'healthy';
+    const appStatusLabel = isOffline
+      ? l3(language, 'Hors ligne', 'Offline', 'غير متصل')
+      : isSyncing
+      ? l3(language, 'Synchro…', 'Syncing…', 'مزامنة…')
+      : l3(language, 'Synchronisé', 'Synced', 'متزامن');
+
+    // 2. Renewals check
+    const expiredRatio = members.length > 0 ? expiredMembers.length / members.length : 0;
+    const renewalsState: HomeHealthState =
+      (members.length > 0 && activeCount === 0) || expiredRatio >= 0.15
+        ? 'unhealthy'
+        : expiredMembers.length > 0 || expiringSoonMembers.length > 0
+        ? 'attention'
+        : 'healthy';
+
+    // 3. Inquiries check
+    const inquiriesState: HomeHealthState =
+      pendingLeads.length >= 5
+        ? 'unhealthy'
+        : pendingLeads.length > 0
+        ? 'attention'
+        : 'healthy';
+
+    // 4. Check-in alerts check
+    const checkInState: HomeHealthState =
+      blockedCheckIns.length > 0
+        ? 'unhealthy'
+        : warningCheckIns.length > 0
+        ? 'attention'
+        : 'healthy';
+
+    // 5. Shop & Schedule check
+    const opsState: HomeHealthState =
+      outOfStockProducts.length > 0
+        ? 'unhealthy'
+        : lowStockProducts.length > 0 || fullClasses.length > 0
+        ? 'attention'
+        : 'healthy';
+
+    const checks: HomeHealthCheckItem[] = [
+      {
+        id: 'app-sync',
+        label: l3(language, 'Application & synchro', 'App sync', 'مزامنة التطبيق'),
+        state: appState,
+        detail: isOffline
+          ? l3(language, 'Connexion perdue', 'Changes not syncing', 'التغييرات لا تُزامن')
+          : isSyncing
+          ? l3(language, 'Synchronisation en cours', 'Sync in progress', 'جارٍ المزامنة')
+          : l3(language, 'En ligne et synchronisé', 'Online and synced', 'متصل ومتزامن'),
+      },
+      {
+        id: 'renewals',
+        label: l3(language, 'Abonnements & renouvellements', 'Renewals', 'التجديدات'),
+        state: renewalsState,
+        detail:
+          expiredMembers.length > 0 || expiringSoonMembers.length > 0
+            ? l3(
+                language,
+                `${expiredMembers.length} expiré(s) · ${expiringSoonMembers.length} proche(s)`,
+                `${expiredMembers.length} expired · ${expiringSoonMembers.length} expiring`,
+                `${expiredMembers.length} منتهٍ · ${expiringSoonMembers.length} قريب الانتهاء`
+              )
+            : l3(language, 'Tous les abonnements actifs', 'All passes active', 'كل الاشتراكات نشطة'),
+        onClick: canAccessMembers ? () => setScreenAction('members') : undefined,
+      },
+      {
+        id: 'inquiries',
+        label: l3(language, 'Demandes & prospects', 'Inquiries', 'طلبات التسجيل'),
+        state: inquiriesState,
+        detail:
+          pendingLeads.length > 0
+            ? l3(
+                language,
+                `${pendingLeads.length} demande(s) en attente`,
+                `${pendingLeads.length} pending review`,
+                `${pendingLeads.length} طلبات منتظرة`
+              )
+            : l3(language, 'Aucun retard', 'No backlog', 'لا توجد طلبات متأخرة'),
+        onClick: canAccessWebsite ? () => openWebsiteInboxAction('inquiries') : undefined,
+      },
+      {
+        id: 'checkins',
+        label: l3(language, 'Contrôle d’accès', 'Check-in alerts', 'تنبيهات الدخول'),
+        state: checkInState,
+        detail:
+          blockedCheckIns.length > 0
+            ? l3(
+                language,
+                `${blockedCheckIns.length} passage(s) bloqué(s)`,
+                `${blockedCheckIns.length} blocked check-in(s)`,
+                `${blockedCheckIns.length} عمليات دخول محظورة`
+              )
+            : warningCheckIns.length > 0
+            ? l3(
+                language,
+                `${warningCheckIns.length} alerte(s) d’échéance`,
+                `${warningCheckIns.length} expiring warning(s)`,
+                `${warningCheckIns.length} تنبيهات انتهاء`
+              )
+            : l3(language, 'Passages fluides', 'All check-ins granted', 'كل عمليات الدخول سليمة'),
+        onClick: canAccessHistory ? () => setScreenAction('history') : undefined,
+      },
+      {
+        id: 'shop-schedule',
+        label: l3(language, 'Boutique & planning', 'Shop & schedule', 'المتجر والجدول'),
+        state: opsState,
+        detail:
+          outOfStockProducts.length > 0
+            ? l3(
+                language,
+                `${outOfStockProducts.length} rupture(s) de stock`,
+                `${outOfStockProducts.length} out of stock`,
+                `${outOfStockProducts.length} منتجات نافذة`
+              )
+            : lowStockProducts.length > 0 || fullClasses.length > 0
+            ? l3(
+                language,
+                `${lowStockProducts.length} stock faible · ${fullClasses.length} séance(s) complète(s)`,
+                `${lowStockProducts.length} low stock · ${fullClasses.length} full class(es)`,
+                `${lowStockProducts.length} مخزون منخفض · ${fullClasses.length} حصص ممتلئة`
+              )
+            : l3(language, 'Stock et capacités ok', 'Stock and capacity clear', 'المخزون والحصص جيدة'),
+        onClick: canAccessShop ? () => setScreenAction('shop') : undefined,
+      },
+    ];
+
+    const isFreshEmptyClub =
+      members.length === 0 && pendingLeads.length === 0 && checkIns.length === 0 && !isOffline;
+    const hasUnhealthy = checks.some((c) => c.state === 'unhealthy');
+    const hasAttention = checks.some((c) => c.state === 'attention');
+
+    const overallState: HomeHealthState = isFreshEmptyClub
+      ? 'setup'
+      : hasUnhealthy
+      ? 'unhealthy'
+      : hasAttention
+      ? 'attention'
+      : 'healthy';
+
+    // Pick single highest-priority verdict summary & CTA
+    let headline = l3(language, 'En bonne santé', 'Healthy', 'حالة ممتازة');
+    let summary = l3(
+      language,
+      'Application synchronisée et activité du club au vert.',
+      'App is synced and all club checks are clear.',
+      'التطبيق متزامن وجميع مؤشرات النادي سليمة.'
+    );
+    let ctaLabel = l3(language, 'Voir le tableau', 'Open dashboard', 'عرض لوحة التحكم');
+    let onCtaClick = () => setScreenAction(canAccessDashboard ? 'dashboard' : 'members');
+
+    if (overallState === 'setup') {
+      headline = l3(language, 'Prêt à démarrer', 'Ready to start', 'جاهز للبدء');
+      summary = l3(
+        language,
+        'Ajoutez vos premiers adhérents pour activer le suivi santé.',
+        'Add your first members to activate live health checks.',
+        'أضف أول الأعضاء لتفعيل فحص سلامة النادي.'
+      );
+      ctaLabel = canMutateClub
+        ? l3(language, 'Ajouter un adhérent', 'Add member', 'إضافة عضو')
+        : l3(language, 'Voir les adhérents', 'Open members', 'عرض الأعضاء');
+      onCtaClick = () => {
+        if (canMutateClub && onAddMember) {
+          onAddMember();
+        } else {
+          setScreenAction('members');
+        }
+      };
+    } else if (isOffline) {
+      headline = l3(language, 'Action requise', 'Unhealthy', 'حالة حرجة');
+      summary = l3(
+        language,
+        'Hors ligne — les modifications ne sont pas synchronisées.',
+        "Offline — changes aren't syncing across devices.",
+        'غير متصل — التغييرات لا تُزامن حالياً.'
+      );
+      ctaLabel = l3(language, 'Ouvrir historique', 'Review history', 'عرض السجل');
+      onCtaClick = () => setScreenAction('history');
+    } else if (blockedCheckIns.length > 0) {
+      headline = l3(language, 'Action requise', 'Unhealthy', 'حالة حرجة');
+      summary = l3(
+        language,
+        `${blockedCheckIns.length} passage(s) bloqué(s) à l’entrée.`,
+        `${blockedCheckIns.length} blocked check-in alert(s) detected.`,
+        `تم رصد ${blockedCheckIns.length} عمليات دخول محظورة.`
+      );
+      ctaLabel = l3(language, 'Vérifier les accès', 'Review alerts', 'مراجعة التنبيهات');
+      onCtaClick = () => setScreenAction('history');
+    } else if (renewalsState === 'unhealthy') {
+      headline = l3(language, 'Action requise', 'Unhealthy', 'حالة حرجة');
+      summary = l3(
+        language,
+        `${expiredMembers.length} abonnement(s) expiré(s) à régulariser.`,
+        `${expiredMembers.length} expired pass(es) need renewal now.`,
+        `${expiredMembers.length} اشتراكات منتهية تحتاج تجديداً.`
+      );
+      ctaLabel = l3(language, 'Gérer les renouvellements', 'Review renewals', 'مراجعة التجديدات');
+      onCtaClick = () => setScreenAction('members');
+    } else if (outOfStockProducts.length > 0) {
+      headline = l3(language, 'Action requise', 'Unhealthy', 'حالة حرجة');
+      summary = l3(
+        language,
+        `${outOfStockProducts.length} produit(s) en rupture de stock.`,
+        `${outOfStockProducts.length} shop item(s) out of stock.`,
+        `${outOfStockProducts.length} منتجات نافذة من المتجر.`
+      );
+      ctaLabel = l3(language, 'Ouvrir boutique', 'Restock items', 'تحديث المخزون');
+      onCtaClick = () => setScreenAction('shop');
+    } else if (pendingLeads.length >= 5) {
+      headline = l3(language, 'Action requise', 'Unhealthy', 'حالة حرجة');
+      summary = l3(
+        language,
+        `${pendingLeads.length} demandes d’inscription s’accumulent.`,
+        `${pendingLeads.length} pending inquiries are piling up.`,
+        `${pendingLeads.length} طلبات تسجيل بانتظار المراجعة.`
+      );
+      ctaLabel = l3(language, 'Traiter les demandes', 'Open inquiries', 'فتح الطلبات');
+      onCtaClick = () => openWebsiteInboxAction('inquiries');
+    } else if (overallState === 'attention') {
+      headline = l3(language, 'À surveiller', 'Needs attention', 'يحتاج متابعة');
+      if (expiringSoonMembers.length > 0 || expiredMembers.length > 0) {
+        const totalRenewals = expiredMembers.length + expiringSoonMembers.length;
+        summary = l3(
+          language,
+          `${totalRenewals} abonnement(s) à surveiller sous ${passExpiryWarningDays} j.`,
+          `${totalRenewals} pass(es) expiring within ${passExpiryWarningDays} days.`,
+          `${totalRenewals} اشتراكات تنتهي خلال ${passExpiryWarningDays} أيام.`
+        );
+        ctaLabel = l3(language, 'Voir les adhérents', 'Review renewals', 'مراجعة التجديدات');
+        onCtaClick = () => setScreenAction('members');
+      } else if (pendingLeads.length > 0) {
+        summary = l3(
+          language,
+          `${pendingLeads.length} demande(s) d’inscription en attente.`,
+          `${pendingLeads.length} inquiry(s) waiting for approval.`,
+          `${pendingLeads.length} طلبات تسجيل منتظرة.`
+        );
+        ctaLabel = l3(language, 'Voir les demandes', 'Open inquiries', 'فتح الطلبات');
+        onCtaClick = () => openWebsiteInboxAction('inquiries');
+      } else if (lowStockProducts.length > 0) {
+        summary = l3(
+          language,
+          `${lowStockProducts.length} article(s) bientôt en rupture.`,
+          `${lowStockProducts.length} shop item(s) running low.`,
+          `${lowStockProducts.length} منتجات مخزونها منخفض.`
+        );
+        ctaLabel = l3(language, 'Ouvrir boutique', 'Open shop', 'فتح المتجر');
+        onCtaClick = () => setScreenAction('shop');
+      } else if (fullClasses.length > 0) {
+        summary = l3(
+          language,
+          `${fullClasses.length} séance(s) ont atteint leur capacité maximale.`,
+          `${fullClasses.length} scheduled class(es) at full capacity.`,
+          `${fullClasses.length} حصص وصلت للسعة القصوى.`
+        );
+        ctaLabel = l3(language, 'Voir le planning', 'Open schedule', 'عرض الجدول');
+        onCtaClick = () => setScreenAction('scheduler');
+      }
+    }
+
+    return {
+      state: overallState,
+      headline,
+      summary,
+      appStatusLabel,
+      ctaLabel,
+      onCtaClick,
+      checks,
+      atRiskItems,
+      pendingLeadItems,
+      activeCountLabel: `${activeCount}/${members.length}`,
+    };
+  }, [
+    members,
+    leads,
+    checkIns,
+    products,
+    schedule,
+    activeCount,
+    passExpiryWarningDays,
+    networkMode,
+    isSyncing,
+    language,
+    canAccessMembers,
+    canAccessWebsite,
+    canAccessHistory,
+    canAccessShop,
+    canAccessDashboard,
+    canMutateClub,
+    onAddMember,
+  ]);
 
   const memberRows: HomePreviewRow[] = useMemo(() => {
     const getPriorityKey = (m: (typeof members)[number]) =>
@@ -538,82 +953,60 @@ export const MembershipHomeView: React.FC<HomeViewProps> = ({
       <HomeHeroRow
         ratio={CATEGORY_HOME_RATIO.membership_session}
         heroChildren={
-          <HomeAnchorCard
-            eyebrow={l3(language, 'CLUB & ADHÉRENTS', 'MEMBERSHIP CLUB', 'النادي والاشتراكات')}
-            headline={
-              expiringCount > 0 || pendingLeadsCount > 0
-                ? l3(
-                    language,
-                    `${expiringCount + pendingLeadsCount} À SUIVRE`,
-                    `${expiringCount + pendingLeadsCount} NEED ATTENTION`,
-                    `${expiringCount + pendingLeadsCount} للمتابعة`
-                  )
-                : schedule.length > 0
-                ? l3(
-                    language,
-                    `${schedule.length} SÉANCE${schedule.length > 1 ? 'S' : ''} CLUB`,
-                    `${schedule.length} CLUB SESSION${schedule.length > 1 ? 'S' : ''}`,
-                    `${schedule.length} حصص النادي`
-                  )
-                : activeCount > 0
-                ? l3(
-                    language,
-                    `${activeCount} ADHÉRENT${activeCount > 1 ? 'S' : ''} ACTIF${activeCount > 1 ? 'S' : ''}`,
-                    `${activeCount} ACTIVE MEMBER${activeCount > 1 ? 'S' : ''}`,
-                    `${activeCount} عضو نشط`
-                  )
-                : l3(language, 'CLUB PRÊT', 'CLUB READY', 'النادي جاهز')
-            }
-            summary={
-              expiringCount > 0 || pendingLeadsCount > 0
-                ? l3(
-                    language,
-                    `${expiringCount} renouvellement(s) à surveiller, ${pendingLeadsCount} demande(s) en attente et ${activeCount} adhérent(s) actif(s).`,
-                    `${expiringCount} renewal(s) to review, ${pendingLeadsCount} pending inquiry(s), and ${activeCount} active member(s).`,
-                    `${expiringCount} تجديدات للمتابعة، ${pendingLeadsCount} طلبات منتظرة و${activeCount} عضو نشط.`
-                  )
-                : nextExpiringMember
-                ? l3(
-                    language,
-                    `${activeCount} adhérent(s) actif(s) sur ${members.length}. Prochaine échéance : ${nextExpiringMember.name} dans ${nextExpiringMember.daysLeft} j.`,
-                    `${activeCount} of ${members.length} members active. Next renewal: ${nextExpiringMember.name} in ${nextExpiringMember.daysLeft}d.`,
-                    `${activeCount} من ${members.length} عضو نشط. أقرب تجديد: ${nextExpiringMember.name} خلال ${nextExpiringMember.daysLeft} يوم.`
-                  )
-                : members.length > 0
-                ? l3(
-                    language,
-                    `${activeCount} adhérent(s) actif(s) sur ${members.length}, ${schedule.length} séance(s) planifiée(s) et ${products.length} produit(s) boutique.`,
-                    `${activeCount} of ${members.length} members active, ${schedule.length} scheduled session(s), and ${products.length} shop item(s).`,
-                    `${activeCount} من ${members.length} عضو نشط، ${schedule.length} حصص مبرمجة و${products.length} منتجات في المتجر.`
-                  )
-                : l3(
-                    language,
-                    `Club prêt pour les premières inscriptions. Ajoutez vos adhérents et séances pour suivre l'activité.`,
-                    `Club ready for onboarding. Add members and sessions to track daily activity.`,
-                    `النادي جاهز لاستقبال الأعضاء. أضف الأعضاء والحصص لبدء المتابعة.`
-                  )
-            }
+          <HomeHealthCard
+            state={membershipHealth.state}
+            headline={membershipHealth.headline}
+            summary={membershipHealth.summary}
+            appStatusLabel={membershipHealth.appStatusLabel}
+            ctaLabel={membershipHealth.ctaLabel}
+            onCtaClick={membershipHealth.onCtaClick}
+            checks={membershipHealth.checks}
             stats={[
               {
-                value: `${activeCount}/${members.length}`,
+                id: 'active',
+                value: membershipHealth.activeCountLabel,
                 label: l3(language, 'Actifs', 'Active', 'النشطون'),
+                onClick: canAccessMembers ? () => setScreenAction('members') : undefined,
               },
               {
-                value: expiringCount > 0 ? expiringCount : schedule.length,
-                label:
-                  expiringCount > 0
-                    ? l3(language, 'Renouvellements', 'Renewals', 'التجديدات')
-                    : l3(language, 'Séances', 'Sessions', 'الحصص'),
+                id: 'at-risk',
+                value: membershipHealth.atRiskItems.length,
+                label: l3(language, 'À risque', 'At risk', 'معرض للخطر'),
+                dropdownTitle: l3(language, 'Adhérents à risque', 'Members at risk', 'أعضاء للمتابعة'),
+                dropdownItems: membershipHealth.atRiskItems,
+                dropdownEmptyLabel: l3(
+                  language,
+                  'Aucun adhérent à risque pour le moment.',
+                  'No members at risk right now.',
+                  'لا يوجد أعضاء بحاجة لمتابعة.'
+                ),
+                dropdownFooterLabel: canAccessMembers
+                  ? l3(language, 'Ouvrir les adhérents', 'View all members', 'عرض جميع الأعضاء')
+                  : undefined,
+                onDropdownFooterClick: canAccessMembers
+                  ? () => setScreenAction('members')
+                  : undefined,
               },
               {
-                value: pendingLeadsCount > 0 ? pendingLeadsCount : checkIns.length,
-                label:
-                  pendingLeadsCount > 0
-                    ? l3(language, 'Demandes', 'Inquiries', 'الطلبات')
-                    : l3(language, 'Passages', 'Check-ins', 'الدخول'),
+                id: 'pending',
+                value: membershipHealth.pendingLeadItems.length,
+                label: l3(language, 'En attente', 'Pending', 'قيد الانتظار'),
+                dropdownTitle: l3(language, 'Demandes en attente', 'Pending inquiries', 'الطلبات المنتظرة'),
+                dropdownItems: membershipHealth.pendingLeadItems,
+                dropdownEmptyLabel: l3(
+                  language,
+                  'Aucune demande en attente.',
+                  'No pending inquiries.',
+                  'لا توجد طلبات منتظرة.'
+                ),
+                dropdownFooterLabel: canAccessWebsite
+                  ? l3(language, 'Ouvrir les demandes', 'Open inquiries', 'فتح الطلبات')
+                  : undefined,
+                onDropdownFooterClick: canAccessWebsite
+                  ? () => openWebsiteInboxAction('inquiries')
+                  : undefined,
               },
             ]}
-            targetScreen="dashboard"
           />
         }
         priorityTitle={l3(language, 'Planning & Séances du Jour', 'Today Priority Schedule', 'أولويات الحصص اليوم')}

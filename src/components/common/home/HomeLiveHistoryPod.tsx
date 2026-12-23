@@ -1,12 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { History, RotateCcw, ChevronDown } from 'lucide-react';
+import { History } from 'lucide-react';
 import { EmptyState } from '../../../atrium/components/EmptyState';
-import { useTranslation } from '../../../utils/useTranslation';
-import { DashboardPod } from '../dashboard';
-import { AtriumButton } from '../../ui/AtriumButton';
 import { KineticEmptyStateMotion } from '../../ui/kinetic/KineticEmptyStateMotion';
+import { useTranslation } from '../../../utils/useTranslation';
 import { LiveSegmentedControl, type SegmentedOption } from '../../ui/live/LiveSegmentedControl';
-import { HOME_POD_HISTORIQUE_CLASS, useHomeAccess } from './HomeShell';
+import { useHomeAccess } from './HomeShell';
 import { HomeKineticEventRow } from './HomeKineticEventRow';
 import { getHomeStrings } from './homeLocalization';
 import type { HomeDailyEvent, HomeHistoriqueFilterOption } from './homeTypes';
@@ -17,6 +15,7 @@ export interface HomeLiveHistoryPodProps {
   events: HomeDailyEvent[];
   filters?: HomeHistoriqueFilterOption[];
   initialLimit?: number;
+  inHeroSlot?: boolean;
   className?: string;
 }
 
@@ -27,6 +26,7 @@ export const HomeLiveHistoryPod: React.FC<HomeLiveHistoryPodProps> = ({
   events,
   filters = [],
   initialLimit = 12,
+  inHeroSlot = false,
   className = '',
 }) => {
   const { language } = useTranslation();
@@ -96,129 +96,131 @@ export const HomeLiveHistoryPod: React.FC<HomeLiveHistoryPodProps> = ({
   };
 
   return (
-    <DashboardPod
-      title={title || strings.historiqueTitle}
-      icon={<History size={20} strokeWidth={1.8} aria-hidden="true" />}
-      badge={
-        <span className="inline-flex items-center justify-center min-w-[22px] h-[20px] px-1.5 rounded-full bg-[var(--atr-hl)] text-[11px] font-semibold tabular-nums shrink-0 text-[var(--brand-text)]">
-          {filteredEvents.length}
-        </span>
-      }
-      rightControls={
-        hasFilters ? (
-          <div className="flex items-center gap-[var(--s2,8px)] shrink-0">
-            <AtriumButton
-              variant="outline"
-              size="md"
-              morph={false}
-              onClick={resetFilters}
-              icon={<RotateCcw size={16} strokeWidth={2} aria-hidden="true" />}
-              className="whitespace-nowrap shrink-0"
-            >
-              {strings.historiqueReset}
-            </AtriumButton>
-          </div>
-        ) : undefined
-      }
-      className={`${HOME_POD_HISTORIQUE_CLASS} ${className}`.trim()}
+    <section
+      data-testid="home-row-historique"
+      data-sq="panel"
+      data-sq-border="solid"
+      className={`rounded-[var(--r-panel,24px)] sq-elev-card bg-[var(--card)] [--sq-stroke:var(--sq-stroke-card)] p-[var(--card-pad,20px)] text-[var(--ink)] text-start flex flex-col justify-between gap-[var(--s4,16px)] min-w-0 ${
+        inHeroSlot ? 'h-full min-h-[260px]' : ''
+      } ${className}`.trim()}
     >
-      <div
-        data-testid="home-row-historique"
-        data-sq="card"
-        data-sq-border="solid"
-        className="sq-elev-card relative overflow-hidden bg-[var(--card)] [--sq-stroke:var(--sq-stroke-card)] p-[var(--card-pad,20px)] flex flex-col justify-between gap-[var(--s4,16px)] transition-colors duration-200 min-w-0"
-      >
-        {/* Official Atrium Segmented Filter Control */}
-        {segmentedOptions.length > 1 && (
-          <div className="max-w-full overflow-x-auto flex items-center shrink-0">
-            <LiveSegmentedControl
-              size="md"
-              aria-label={title || strings.historiqueTitle}
-              options={segmentedOptions}
-              value={activeFilter}
-              onValueChange={setActiveFilter}
-            />
-          </div>
-        )}
+      {/* Top metadata row matching hero cards */}
+      <div className="flex items-baseline justify-between gap-3">
+        <div className="flex items-baseline gap-2.5 min-w-0">
+          <h2 className="text-[11px] font-semibold tracking-[0.08em] uppercase text-[var(--muted)] truncate">
+            {title || strings.historiqueTitle}
+          </h2>
+          <span className="text-[11px] font-medium tabular-nums text-[var(--text-3)] shrink-0">
+            {filteredEvents.length}
+          </span>
+        </div>
 
-        {/* Live Kinetic Activity Rows (hairline-divided, zero nested card borders) */}
-        {visibleEvents.length > 0 ? (
-          <div role="list" className="divide-y divide-[var(--line)] min-w-0">
-            {visibleEvents.map((event, idx) => (
-              <HomeKineticEventRow
-                key={event.id}
-                event={event}
-                index={idx}
-                isExpanded={expandedId === event.id}
-                onToggleExpand={(id) => setExpandedId((prev) => (prev === id ? null : id))}
-                openLabel={strings.openModule}
-              />
-            ))}
-          </div>
-        ) : (
-          <div className="flex-1 flex flex-col justify-center">
-            <KineticEmptyStateMotion
-              motionKey={`home-historique-${activeFilter}-${language}`}
-            >
-              <EmptyState
-                variant="compact"
-                tone="neutral"
-                icon={<History size={20} strokeWidth={1.8} aria-hidden="true" />}
-                title={
-                  hasFilters
-                    ? strings.historiqueEmptyTitle
-                    : strings.historiqueNoEventsTitle
-                }
-                secondaryAction={
-                  hasFilters
-                    ? {
-                        label: strings.historiqueEmptyCta,
-                        icon: <RotateCcw size={16} strokeWidth={2} aria-hidden="true" />,
-                        onClick: resetFilters,
-                      }
-                    : undefined
-                }
-              />
-            </KineticEmptyStateMotion>
-          </div>
-        )}
-
-        {/* Card Footer Navigation Bar (suppressed on empty states matching HomePreviewCard) */}
-        {visibleEvents.length > 0 && filteredEvents.length > initialLimit && (
-          <div className="pt-[var(--footer-gap,16px)] border-t border-[var(--line)] flex items-center justify-between gap-[var(--s2,8px)] shrink-0">
-            <span className="t-cap text-[var(--muted)] truncate tabular-nums">
-              {visibleEvents.length} / {filteredEvents.length} {strings.historiqueEventsCount}
-            </span>
-            <AtriumButton
-              variant="outline"
-              size="md"
-              morph={false}
-              onClick={() =>
-                setVisibleCount((prev) =>
-                  prev >= filteredEvents.length
-                    ? initialLimit
-                    : Math.min(filteredEvents.length, prev + INCREMENT_STEP)
-                )
-              }
-              icon={
-                <ChevronDown
-                  size={16}
-                  strokeWidth={2}
-                  aria-hidden="true"
-                  className={`transition-transform duration-150 ${isShowingAll ? 'rotate-180' : ''}`}
-                />
-              }
-              iconPosition="right"
-              className="whitespace-nowrap shrink-0"
-            >
-              {isShowingAll
-                ? strings.historiqueShowLess
-                : `${strings.historiqueShowAll} (${filteredEvents.length})`}
-            </AtriumButton>
-          </div>
+        {hasFilters && (
+          <button
+            type="button"
+            data-no-liquid="true"
+            onClick={resetFilters}
+            className="atr-setup-ghost h-[30px] px-3 rounded-full text-[12px] font-medium whitespace-nowrap cursor-pointer shrink-0 focus-visible:outline-2 focus-visible:outline-[var(--ink)] focus-visible:outline-offset-2"
+          >
+            {strings.historiqueReset}
+          </button>
         )}
       </div>
-    </DashboardPod>
+
+      {/* Filter Control */}
+      {segmentedOptions.length > 1 && (
+        <div className="max-w-full overflow-x-auto flex items-center shrink-0">
+          <LiveSegmentedControl
+            size="md"
+            aria-label={title || strings.historiqueTitle}
+            options={segmentedOptions}
+            value={activeFilter}
+            onValueChange={setActiveFilter}
+          />
+        </div>
+      )}
+
+      {/* Content area separated by clean hairline matching hero cards */}
+      {visibleEvents.length > 0 ? (
+        <div
+          role="list"
+          className={`border-t border-[var(--line)] divide-y divide-[var(--line)] min-w-0 ${
+            inHeroSlot ? 'flex-1 max-h-[240px] overflow-y-auto -mx-2 px-2' : ''
+          }`}
+        >
+          {visibleEvents.map((event, idx) => (
+            <HomeKineticEventRow
+              key={event.id}
+              event={event}
+              index={idx}
+              isExpanded={expandedId === event.id}
+              onToggleExpand={(id) => setExpandedId((prev) => (prev === id ? null : id))}
+              openLabel={strings.openModule}
+            />
+          ))}
+        </div>
+      ) : (
+        <div
+          className={`pt-2 border-t border-[var(--line)] min-h-[260px] flex flex-col ${
+            inHeroSlot ? 'flex-1 justify-center' : ''
+          }`}
+        >
+          <KineticEmptyStateMotion motionKey={`history-empty-${activeFilter}-${language}`}>
+            <EmptyState
+              variant="island"
+              tone="neutral"
+              width={420}
+              ghostRows={3}
+              icon={<History size={20} strokeWidth={1.8} aria-hidden="true" />}
+              title={
+                hasFilters
+                  ? strings.historiqueEmptyTitle
+                  : strings.historiqueNoEventsTitle
+              }
+              description={
+                hasFilters
+                  ? strings.historiqueEmptyDesc
+                  : strings.historiqueNoEventsDesc
+              }
+              primaryAction={
+                hasFilters
+                  ? {
+                      label: strings.historiqueEmptyCta,
+                      onClick: resetFilters,
+                    }
+                  : undefined
+              }
+            />
+          </KineticEmptyStateMotion>
+        </div>
+      )}
+
+      {/* Footer pagination bar */}
+      {visibleEvents.length > 0 && filteredEvents.length > initialLimit && (
+        <div className="pt-[var(--s3,12px)] border-t border-[var(--line)] flex items-baseline justify-between gap-3 shrink-0">
+          <span className="text-[12px] text-[var(--text-3)] truncate tabular-nums">
+            {visibleEvents.length} / {filteredEvents.length} {strings.historiqueEventsCount}
+          </span>
+          <button
+            type="button"
+            data-no-liquid="true"
+            onClick={() =>
+              setVisibleCount((prev) =>
+                prev >= filteredEvents.length
+                  ? initialLimit
+                  : Math.min(filteredEvents.length, prev + INCREMENT_STEP)
+              )
+            }
+            className="atr-setup-ghost h-[30px] px-3 rounded-full text-[12px] font-medium whitespace-nowrap cursor-pointer shrink-0 focus-visible:outline-2 focus-visible:outline-[var(--ink)] focus-visible:outline-offset-2"
+          >
+            {isShowingAll
+              ? strings.historiqueShowLess
+              : `${strings.historiqueShowAll} (${filteredEvents.length})`}
+          </button>
+        </div>
+      )}
+    </section>
   );
 };
 
+(HomeLiveHistoryPod as React.FC<HomeLiveHistoryPodProps> & { __homeSlot?: string }).__homeSlot = 'history';

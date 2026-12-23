@@ -90,11 +90,23 @@ export const getHomeStrings = (language: SupportedLanguage) => ({
     'No recorded activity matches your filter.',
     'لا توجد عمليات مسجلة مطابقة للبحث.'
   ),
+  historiqueEmptyDesc: l3(
+    language,
+    'Modifiez ou effacez les filtres pour afficher toute l’activité.',
+    'Adjust or clear your filters to see all recorded activity.',
+    'عدّل الفلاتر أو امسحها لعرض جميع العمليات.'
+  ),
   historiqueNoEventsTitle: l3(
     language,
     'Aucune activité enregistrée aujourd’hui.',
     'No activity recorded today.',
     'لا توجد عمليات مسجلة اليوم.'
+  ),
+  historiqueNoEventsDesc: l3(
+    language,
+    'Les passages, inscriptions et paiements du jour apparaîtront ici en direct.',
+    'Daily check-ins, signups, and payments will appear here live.',
+    'ستظهر عمليات الدخول والتسجيل والمدفوعات اليومية هنا مباشرة.'
   ),
   historiqueEmptyCta: l3(language, 'Effacer les filtres', 'Clear filters', 'مسح الفلاتر'),
   // Row 4 / Hero Right: Executive Setup Progress & Celebration

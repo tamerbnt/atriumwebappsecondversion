@@ -5883,23 +5883,17 @@ svg[data-icon-role='logo'],
   }
 }
 
-/* Home Hero Setup Card — Fixed #100D0B Obsidian Ground with Palette-Aware Step Text & Buttons */
+/* Home Hero Setup Card — Matches Standard Card Surface & Neutral Tokens */
 .atr-setup-card {
-  --atr-setup-accent: var(--brand-on-dark, var(--logo));
-  --sq-stroke: rgba(251, 248, 245, 0.14);
-  --atr-setup-ok: var(--ok-fg, #6EE7B7);
-  --hero: #100D0B;
-  --hero-t: #FBF8F5;
-  --hero-b: #CFC6BC;
-  --hero-m: #9B9085;
-  background-color: #100D0B;
-  color: #FBF8F5;
+  --sq-stroke: var(--sq-stroke-card);
+  background-color: var(--card);
+  color: var(--ink);
 }
 
 .atr-setup-ghost {
-  background-color: color-mix(in srgb, var(--brand-on-dark, var(--logo)) 14%, rgba(255, 255, 255, 0.06));
-  color: var(--hero-b);
-  border: 1px solid color-mix(in srgb, var(--brand-on-dark, var(--logo)) 30%, rgba(255, 255, 255, 0.14));
+  background-color: var(--card);
+  color: var(--ink);
+  border: 1px solid color-mix(in srgb, var(--ink) 12%, transparent);
   transition:
     background-color 180ms cubic-bezier(0.16, 1, 0.3, 1),
     color 180ms cubic-bezier(0.16, 1, 0.3, 1),
@@ -5909,9 +5903,9 @@ svg[data-icon-role='logo'],
 
 .atr-setup-ghost:hover,
 .atr-setup-ghost:focus-visible {
-  background-color: color-mix(in srgb, var(--brand-on-dark, var(--logo)) 26%, rgba(255, 255, 255, 0.14));
-  color: var(--hero-t);
-  border-color: color-mix(in srgb, var(--brand-on-dark, var(--logo)) 56%, rgba(255, 255, 255, 0.28));
+  background-color: var(--hover);
+  color: var(--ink);
+  border-color: color-mix(in srgb, var(--ink) 22%, transparent);
 }
 
 .atr-setup-ghost:active {
@@ -5922,13 +5916,15 @@ svg[data-icon-role='logo'],
   position: relative;
   isolation: isolate;
   overflow: hidden;
-  background-color: var(--hero-t, #FFFFFF);
-  color: #100D0B;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+  background-color: var(--card);
+  color: var(--ink);
+  border: 1px solid color-mix(in srgb, var(--ink) 18%, transparent);
+  box-shadow: 0 1px 3px color-mix(in srgb, var(--ink) 8%, transparent);
   transform: translate3d(0, 0, 0) scale(1);
   transition:
     transform 220ms cubic-bezier(0.16, 1, 0.3, 1),
     background-color 200ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 200ms cubic-bezier(0.16, 1, 0.3, 1),
     box-shadow 240ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
@@ -5939,19 +5935,148 @@ svg[data-icon-role='logo'],
 
 .atr-setup-cta:hover,
 .atr-setup-cta:focus-visible {
-  background-color: color-mix(in srgb, var(--hero-t, #FFFFFF) 92%, var(--brand-on-dark, var(--logo)));
+  background-color: var(--hover);
+  border-color: color-mix(in srgb, var(--ink) 28%, transparent);
   transform: translate3d(0, -1px, 0) scale(1.02);
-  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.32);
+  box-shadow: 0 4px 12px color-mix(in srgb, var(--ink) 12%, transparent);
 }
 
 .atr-setup-cta:active {
   transform: translate3d(0, 0, 0) scale(0.975);
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
+  box-shadow: 0 1px 4px color-mix(in srgb, var(--ink) 10%, transparent);
 }
 
+:where([data-theme='dark'], [data-atrium-theme='dark'], .dark) .atr-setup-ghost {
+  background-color: color-mix(in srgb, var(--ink) 7%, var(--card));
+  color: var(--ink);
+  border-color: color-mix(in srgb, var(--ink) 18%, transparent);
+}
+
+:where([data-theme='dark'], [data-atrium-theme='dark'], .dark) .atr-setup-ghost:hover,
+:where([data-theme='dark'], [data-atrium-theme='dark'], .dark) .atr-setup-ghost:focus-visible {
+  background-color: color-mix(in srgb, var(--ink) 14%, var(--card));
+  border-color: color-mix(in srgb, var(--ink) 28%, transparent);
+}
+
+:where([data-theme='dark'], [data-atrium-theme='dark'], .dark) .atr-setup-cta {
+  background-color: #FFFFFF;
+  color: #0F0F0F;
+  border-color: transparent;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5);
+}
+
+:where([data-theme='dark'], [data-atrium-theme='dark'], .dark) .atr-setup-cta:hover,
+:where([data-theme='dark'], [data-atrium-theme='dark'], .dark) .atr-setup-cta:focus-visible {
+  background-color: rgba(255, 255, 255, 0.9);
+  border-color: transparent;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.6);
+}
+
+/* Content-area neutral buttons (scoped strictly to #main-content-scroll) */
+#main-content-scroll button[data-atr-tone='accent'] {
+  --b: var(--card);
+  --ob: var(--ink);
+  --q: var(--hover);
+  border: 1px solid color-mix(in srgb, var(--ink) 18%, transparent);
+  --sq-stroke: color-mix(in srgb, var(--ink) 18%, transparent);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--ink) 6%, transparent);
+}
+
+#main-content-scroll button[data-atr-tone='outline']:not([class*='atr-danger']),
+#main-content-scroll button[data-atr-tone='soft'] {
+  --b: var(--card);
+  --ob: var(--ink);
+  --q: var(--hover);
+  border: 1px solid color-mix(in srgb, var(--ink) 12%, transparent);
+  --sq-stroke: color-mix(in srgb, var(--ink) 12%, transparent);
+}
+
+#main-content-scroll [data-atrium-theme='dark'] button[data-atr-tone='accent'],
+:where([data-theme='dark'], [data-atrium-theme='dark'], .dark) #main-content-scroll button[data-atr-tone='accent'] {
+  --b: #FFFFFF;
+  --ob: #0F0F0F;
+  --q: rgba(255, 255, 255, 0.86);
+  border-color: transparent;
+  --sq-stroke: transparent;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
+}
+
+#main-content-scroll [data-atrium-theme='dark'] button[data-atr-tone='outline']:not([class*='atr-danger']),
+#main-content-scroll [data-atrium-theme='dark'] button[data-atr-tone='soft'],
+:where([data-theme='dark'], [data-atrium-theme='dark'], .dark) #main-content-scroll button[data-atr-tone='outline']:not([class*='atr-danger']),
+:where([data-theme='dark'], [data-atrium-theme='dark'], .dark) #main-content-scroll button[data-atr-tone='soft'] {
+  --b: color-mix(in srgb, var(--ink) 7%, var(--card));
+  --ob: var(--ink);
+  --q: color-mix(in srgb, var(--ink) 14%, var(--card));
+  border-color: color-mix(in srgb, var(--ink) 18%, transparent);
+  --sq-stroke: color-mix(in srgb, var(--ink) 18%, transparent);
+}
+
+/* Neutral floating Jump-to-Bottom / Top pill (light + dark mode polish) */
+button.atr-jump-fab,
+.atr-jump-fab {
+  background-color: var(--card);
+  color: var(--ink);
+  border: 1px solid color-mix(in srgb, var(--ink) 14%, transparent);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow:
+    0 6px 18px -4px rgba(23, 19, 15, 0.14),
+    0 2px 6px rgba(23, 19, 15, 0.08);
+}
+
+button.atr-jump-fab:hover,
+button.atr-jump-fab:focus-visible,
+.atr-jump-fab:hover,
+.atr-jump-fab:focus-visible {
+  background-color: var(--hover);
+  color: var(--ink);
+  border-color: color-mix(in srgb, var(--ink) 24%, transparent);
+  box-shadow:
+    0 8px 24px -4px rgba(23, 19, 15, 0.18),
+    0 3px 8px rgba(23, 19, 15, 0.1);
+}
+
+:where([data-theme='dark'], [data-atrium-theme='dark'], .dark) button.atr-jump-fab,
+:where([data-theme='dark'], [data-atrium-theme='dark'], .dark) .atr-jump-fab {
+  background-color: color-mix(in srgb, var(--ink) 14%, var(--card));
+  color: var(--ink);
+  border: 1px solid color-mix(in srgb, var(--ink) 24%, transparent);
+  box-shadow:
+    0 10px 28px -4px rgba(0, 0, 0, 0.72),
+    0 2px 8px rgba(0, 0, 0, 0.48),
+    inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+
+:where([data-theme='dark'], [data-atrium-theme='dark'], .dark) button.atr-jump-fab:hover,
+:where([data-theme='dark'], [data-atrium-theme='dark'], .dark) button.atr-jump-fab:focus-visible,
+:where([data-theme='dark'], [data-atrium-theme='dark'], .dark) .atr-jump-fab:hover,
+:where([data-theme='dark'], [data-atrium-theme='dark'], .dark) .atr-jump-fab:focus-visible {
+  background-color: color-mix(in srgb, var(--ink) 22%, var(--card));
+  color: var(--ink);
+  border-color: color-mix(in srgb, var(--ink) 36%, transparent);
+  box-shadow:
+    0 12px 32px -4px rgba(0, 0, 0, 0.8),
+    0 4px 10px rgba(0, 0, 0, 0.52),
+    inset 0 1px 0 rgba(255, 255, 255, 0.18);
+}
+
+.atr-setup-card button.atr-edge-fab,
+.atr-setup-card .atr-edge-fab {
+  background-color: var(--card);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  box-shadow: 0 2px 8px color-mix(in srgb, var(--ink) 8%, transparent);
+}
+
+.atr-setup-card button.atr-edge-fab[data-visible='true']:hover,
+.atr-setup-card button.atr-edge-fab[data-visible='true']:focus-visible,
 .atr-setup-card .atr-edge-fab:hover,
 .atr-setup-card .atr-edge-fab:focus-visible {
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.28);
+  background-color: var(--hover);
+  color: var(--ink);
+  border-color: color-mix(in srgb, var(--ink) 22%, var(--line));
+  box-shadow: 0 4px 12px color-mix(in srgb, var(--ink) 12%, transparent);
 }
 
 /* Portal-glide animated arrow slot inside .atr-setup-cta */

@@ -1,7 +1,6 @@
 import React from 'react';
-import { DashboardPod } from '../dashboard';
 import { HomeHeroSetupCard } from './HomeHeroSetupCard';
-import { HomePodGrid, HOME_POD_DIRECTORY_CLASS, useHomeSetupState } from './HomeShell';
+import { HomePodGrid, useHomeSetupState } from './HomeShell';
 import type { HomeColumnRatio } from './homeTypes';
 
 export interface HomeHeroRowProps {
@@ -45,18 +44,12 @@ export const HomeHeroRow: React.FC<HomeHeroRowProps> = ({
           />
         </div>
       ) : (
-        <DashboardPod
-          title={priorityTitle}
-          icon={priorityIcon}
-          badge={priorityBadge}
-          className={HOME_POD_DIRECTORY_CLASS}
-        >
-          <div className="flex-1 flex flex-col gap-[var(--card-gap,12px)] min-w-0">
-            {priorityChildren}
-          </div>
-        </DashboardPod>
+        <div className="flex flex-col gap-[var(--card-gap,12px)] min-w-0 h-full">
+          {priorityChildren}
+        </div>
       )}
     </HomePodGrid>
   );
 };
 
+(HomeHeroRow as React.FC<HomeHeroRowProps> & { __homeSlot?: string }).__homeSlot = 'hero';

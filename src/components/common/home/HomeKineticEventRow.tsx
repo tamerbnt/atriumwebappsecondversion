@@ -1,6 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowUpRight, ChevronDown } from 'lucide-react';
-import { IconButton, StatusDot } from '@/atrium/core';
+import { StatusDot } from '@/atrium/core';
 import { setActivePmSubScreenAction, setScreenAction } from '../../../services/store';
 import { AtriumButton } from '../../ui/AtriumButton';
 import {
@@ -167,7 +166,7 @@ export const HomeKineticEventRow: React.FC<HomeKineticEventRowProps> = React.mem
         data-expanded={isExpanded ? 'true' : undefined}
         className={`group/hrow relative transition-colors duration-150 overflow-hidden ${
           isExpanded
-            ? 'bg-[var(--atr-hl)]/35'
+            ? 'bg-[var(--hover)]'
             : 'hover:bg-[var(--hover)]'
         }`}
       >
@@ -186,7 +185,7 @@ export const HomeKineticEventRow: React.FC<HomeKineticEventRowProps> = React.mem
             </span>
             <div className="min-w-0 flex-1 flex flex-col gap-[var(--title-cap-gap,2px)]">
               <div className="flex items-center gap-[var(--s2,8px)] min-w-0">
-                <span className="t-label dark:font-medium font-semibold text-[var(--ink)] truncate transition-colors group-hover/hrow:text-[var(--brand-text)]">
+                <span className="t-label dark:font-medium font-semibold text-[var(--ink)] truncate">
                   {event.title}
                 </span>
               </div>
@@ -231,22 +230,16 @@ export const HomeKineticEventRow: React.FC<HomeKineticEventRowProps> = React.mem
               </span>
             </div>
 
-            {/* Hover Action Fan (Atrium IconButton) */}
+            {/* Hover Action Fan (text buttons, no icons) */}
             {fanActions.length > 0 && (
               <div className="hidden sm:flex items-center gap-[6px]">
                 {fanActions.map((act, idx) => {
                   const staggerIdx = fanActions.length - 1 - idx;
                   return (
-                    <IconButton
+                    <button
                       key={act.id}
                       type="button"
-                      size="sm"
-                      shape="capsule"
-                      tone={act.isDanger ? 'outline' : 'soft'}
-                      morph={false}
-                      icon={act.icon}
-                      aria-label={act.label}
-                      title={act.label}
+                      data-no-liquid="true"
                       onClick={(e) => {
                         e.stopPropagation();
                         act.onClick();
@@ -254,39 +247,30 @@ export const HomeKineticEventRow: React.FC<HomeKineticEventRowProps> = React.mem
                       style={{
                         transitionDelay: `${staggerIdx * 28}ms`,
                       }}
-                      className={`transition-all duration-150 opacity-0 translate-x-2 rtl:-translate-x-2 group-hover/hrow:opacity-100 group-hover/hrow:translate-x-0 focus-visible:opacity-100 focus-visible:translate-x-0 motion-reduce:opacity-100 motion-reduce:translate-x-0 ${
+                      className={`h-[28px] px-2.5 rounded-full t-small font-medium bg-[var(--chip)] hover:bg-[var(--hover)] text-[var(--ink)] cursor-pointer transition-all duration-150 opacity-0 translate-x-2 rtl:-translate-x-2 group-hover/hrow:opacity-100 group-hover/hrow:translate-x-0 focus-visible:opacity-100 focus-visible:translate-x-0 motion-reduce:opacity-100 motion-reduce:translate-x-0 ${
                         act.isDanger ? '!text-[var(--danger-fg)]' : ''
                       }`}
-                    />
+                    >
+                      {act.label}
+                    </button>
                   );
                 })}
               </div>
             )}
 
-            <IconButton
+            <button
               type="button"
-              size="sm"
-              shape="capsule"
-              tone={isExpanded ? 'accent' : 'soft'}
-              morph={false}
+              data-no-liquid="true"
               onClick={(e) => {
                 e.stopPropagation();
                 onToggleExpand(event.id);
               }}
               aria-expanded={isExpanded}
               aria-label={event.title}
-              icon={
-                <ChevronDown
-                  size={16}
-                  strokeWidth={2}
-                  aria-hidden="true"
-                  className={`transition-transform duration-200 motion-reduce:transition-none ${
-                    isExpanded ? 'rotate-180' : ''
-                  }`}
-                />
-              }
-              className="shrink-0"
-            />
+              className="w-7 h-7 rounded-full flex items-center justify-center t-label font-medium text-[var(--muted)] hover:text-[var(--ink)] hover:bg-[var(--chip)] cursor-pointer shrink-0 transition-colors"
+            >
+              {isExpanded ? '−' : '+'}
+            </button>
           </div>
         </div>
 
@@ -330,8 +314,6 @@ export const HomeKineticEventRow: React.FC<HomeKineticEventRowProps> = React.mem
                     variant="outline"
                     size="sm"
                     onClick={handleNavigate}
-                    icon={<ArrowUpRight size={16} strokeWidth={2} aria-hidden="true" className="rtl:-scale-x-100" />}
-                    iconPosition="right"
                     className="whitespace-nowrap shrink-0"
                   >
                     {event.ctaLabel || openLabel}
