@@ -61,7 +61,7 @@ import {
   HardHat,
   Sprout,
 } from 'lucide-react';
-import { motion } from 'motion/react';
+import { AnimatePresence, motion } from 'motion/react';
 import {
   selectCurrentBusinessFromState,
   setAtriumPersistDeferred,
@@ -116,18 +116,13 @@ import {
 import { tenantService } from '../../lib/supabase/services/tenantService';
 import { referralService } from '../../lib/supabase/services/referralService';
 import { resolveTransitionOrigin } from '../../utils/themeTransition';
-import { OnboardingBackdrop } from './OnboardingBackdrop';
-import { OnboardingShowcaseCard } from './OnboardingShowcaseCard';
+import { OnboardingColumnStage } from './OnboardingColumnStage';
 import { OnboardingLanguageStep } from './OnboardingLanguageStep';
 import { OnboardingPasswordStep } from './OnboardingPasswordStep';
 import { validateStaffPassword } from '../../utils/passwordSecurity';
 import { OnboardingAppearanceStep } from './OnboardingAppearanceStep';
 import { AtriumLaunchLoader } from './AtriumLaunchLoader';
-import {
-  StairsTransitionCurtain,
-  STAIRS_SWAP_DELAY_MS,
-  STAIRS_TOTAL_DURATION_MS,
-} from './StairsTransitionCurtain';
+const STAIRS_TOTAL_DURATION_MS = 600;
 import {
   buildCatalogSectors,
   DISCOVERY_STEP_COUNT,
@@ -415,11 +410,22 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
     swapped?: boolean;
   } | null;
   const [curtainState, setCurtainState] = useState<CurtainState>(null);
+  const [ballPulseKey, setBallPulseKey] = useState(0);
+  // Visual column index moves strictly +/-1 per transition (even when Skip Discovery jumps to Step 8)
+  const [columnStep, setColumnStep] = useState<number>(initialStep);
+  const prevLogicalStepRef = useRef<number>(currentStep);
   const [cascadeBaseMs, setCascadeBaseMs] = useState<number>(30);
   const [isLaunchingToDashboard, setIsLaunchingToDashboard] = useState(false);
   const [showLaunchLoader, setShowLaunchLoader] = useState(false);
   const launchPersistDeferredRef = useRef(false);
   const launchSessionRef = useRef(0);
+
+  useEffect(() => {
+    const prev = prevLogicalStepRef.current;
+    if (currentStep === prev) return;
+    prevLogicalStepRef.current = currentStep;
+    setColumnStep((col) => (currentStep > prev ? col + 1 : Math.max(0, col - 1)));
+  }, [currentStep]);
 
   const clearStepTimers = () => {
     stepTimers.current.forEach(clearTimeout);
@@ -451,46 +457,12 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
       return;
     }
 
-    if (isCurtainLockedRef.current) return;
-
-    const reduced =
-      typeof window === 'undefined' ||
-      typeof document === 'undefined' ||
-      (typeof window.matchMedia === 'function' &&
-        window.matchMedia('(prefers-reduced-motion: reduce)').matches) ||
-      document.documentElement.getAttribute('data-atr-motion') === 'off';
-
-    if (reduced) {
-      setCascadeBaseMs(0);
-      setCurrentStep(targetStep);
-      return;
-    }
-
     clearStepTimers();
     clearCurtainTimers();
-    isCurtainLockedRef.current = true;
-
-    const direction: 'forward' | 'reverse' = targetStep >= fromStep ? 'forward' : 'reverse';
-    const columnCount = window.innerWidth < 768 ? 5 : 6;
-    const id = ++curtainIdRef.current;
-
-    setCurtainState({ id, direction, columnCount, swapped: false });
-
-    const swapTimer = setTimeout(() => {
-      curtainTimersRef.current = curtainTimersRef.current.filter((t) => t !== swapTimer);
-      // Delay cascade reveal until curtain columns begin lifting so the wave stays undisturbed mid-flight
-      setCascadeBaseMs(210);
-      setCurtainState((prev) => (prev && prev.id === id ? { ...prev, swapped: true } : prev));
-      setCurrentStep(targetStep);
-    }, STAIRS_SWAP_DELAY_MS);
-
-    const endTimer = setTimeout(() => {
-      curtainTimersRef.current = curtainTimersRef.current.filter((t) => t !== endTimer);
-      isCurtainLockedRef.current = false;
-      setCurtainState((prev) => (prev && prev.id === id ? null : prev));
-    }, STAIRS_TOTAL_DURATION_MS);
-
-    curtainTimersRef.current.push(swapTimer, endTimer);
+    isCurtainLockedRef.current = false;
+    setCurtainState(null);
+    setCascadeBaseMs(0);
+    setCurrentStep(targetStep);
   };
 
   const goToStepImmediate = (step: number) => {
@@ -835,6 +807,22 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
   const handleGoogleLogin = async () => {
     if (isGoogleLoading || isGoogleConnected) return;
     if (!isSupabaseConfigured()) {
+      if (import.meta.env.DEV) {
+        if (!fullName.trim()) setFullName('Dev Owner');
+        if (!email.trim()) setEmail('dev@atrium.local');
+        if (!password.trim()) setPassword('DevPass123!');
+        setAuthInfoNotice(null);
+        setStep0Error(null);
+        setIsGoogleConnected(true);
+        if (googleHandoffTimerRef.current) {
+          clearTimeout(googleHandoffTimerRef.current);
+        }
+        googleHandoffTimerRef.current = setTimeout(() => {
+          googleHandoffTimerRef.current = null;
+          scheduleAfterContinueSlingshot(() => setShowLanguageStep(true));
+        }, 320);
+        return;
+      }
       setAuthInfoNotice(null);
       notifyModalValidationError();
       setStep0Error(
@@ -2010,6 +1998,14 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
             if (isPasswordStage) {
               return false;
             }
+            if (import.meta.env.DEV && !isSupabaseConfigured()) {
+              if (!fullName.trim()) setFullName('Dev Owner');
+              if (!email.trim()) setEmail('dev@atrium.local');
+              if (!password.trim()) setPassword('DevPass123!');
+              setStep0Error(null);
+              scheduleAfterContinueSlingshot(() => setShowLanguageStep(true));
+              return true;
+            }
             if (!validateStep0()) return false;
             if (isCheckingStep0Email) return false;
             const cleanEmail = email.trim();
@@ -2203,23 +2199,23 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
       <div
         data-testid="onb-floating-nav"
         style={{ '--cascade-base': `${cascadeBaseMs}ms` } as React.CSSProperties}
-        className="pointer-events-none absolute inset-x-0 bottom-[clamp(10px,1.8dvh,20px)] z-20 px-[clamp(16px,3vw,44px)] flex justify-center"
+        className="pointer-events-none absolute inset-x-0 bottom-[clamp(12px,2dvh,22px)] z-20 px-[clamp(20px,3.5vw,56px)] flex justify-center"
       >
         <div
           key={navGroupKey}
           style={{ '--cascade-idx': 6, '--cascade-step': '44ms', '--cascade-y': '16px' } as React.CSSProperties}
           className={`onb-cascade-item w-full ${
             isStep8
-              ? 'max-w-[1180px]'
-              : currentStep === 10
-              ? 'max-w-[1120px]'
-              : isStep11
               ? 'max-w-[960px]'
+              : currentStep === 10
+              ? 'max-w-[920px]'
+              : isStep11
+              ? 'max-w-[820px]'
               : isPasswordStage
-              ? 'max-w-[560px]'
+              ? 'max-w-[540px]'
               : isLanguageStage
-              ? 'max-w-[780px]'
-              : 'max-w-[880px]'
+              ? 'max-w-[680px]'
+              : 'max-w-[780px]'
           } flex items-center justify-between gap-[var(--s3,12px)]`}
         >
           <button
@@ -2357,107 +2353,6 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
     );
   };
 
-  // Shared Renderer: Minimal segmented progress indicator matching OnboardingShowcaseCard (zero text)
-  const renderProgressTrack = (centered: boolean) => {
-    const activeIndex = isLanguageStage || isPasswordStage ? 0 : Math.min(MAX_ONBOARDING_STEP, Math.max(0, currentStep));
-    const segments: Array<{ idx: number; label: string; canNavigate: boolean; onClick: () => void }> = [
-      {
-        idx: 0,
-        label: isAr ? 'اللغة' : isFr ? 'Langue' : 'Language',
-        canNavigate: !isLanguageStage && !isPasswordStage,
-        onClick: () => {
-          setShowLanguageStep(true);
-          goToStepImmediate(0);
-        },
-      },
-      ...Array.from({ length: DISCOVERY_STEP_COUNT }, (_, i) => {
-        const stepNum = i + 1;
-        return {
-          idx: stepNum,
-          label: isAr ? `المرحلة ${stepNum}` : isFr ? `Étape ${stepNum}` : `Step ${stepNum}`,
-          canNavigate: !isLanguageStage && !isPasswordStage && stepNum <= maxDiscoveryStep && stepNum !== currentStep,
-          onClick: () => {
-            setShowLanguageStep(false);
-            goToStepImmediate(stepNum);
-          },
-        };
-      }),
-      {
-        idx: 8,
-        label: isAr ? 'القطاع' : isFr ? 'Secteur' : 'Category',
-        canNavigate: currentStep > 8,
-        onClick: () => goToStepImmediate(8),
-      },
-      {
-        idx: 9,
-        label: isAr ? 'بيانات المؤسسة' : isFr ? 'Entreprise' : 'Business Info',
-        canNavigate: currentStep > 9,
-        onClick: () => goToStepImmediate(9),
-      },
-      {
-        idx: 10,
-        label: isAr ? 'الباقة' : isFr ? 'Forfait' : 'Plan',
-        canNavigate: currentStep > 10,
-        onClick: () => goToStepImmediate(10),
-      },
-      {
-        idx: 11,
-        label: isAr ? 'الانطلاق' : isFr ? 'Bienvenue' : 'Launch',
-        canNavigate: false,
-        onClick: () => goToStepImmediate(11),
-      },
-    ];
-
-    return (
-      <div
-        role="tablist"
-        aria-label={isAr ? 'تقدم الإعداد' : isFr ? 'Progression de la configuration' : 'Onboarding progress'}
-        data-testid="onb-progress-indicator"
-        className={`flex items-center gap-[6px] sm:gap-[var(--s2,8px)] w-full max-w-[460px] shrink-0 ${
-          centered ? 'justify-center' : 'justify-start'
-        }`}
-      >
-        {segments.map((seg) => {
-          const isActive = seg.idx === activeIndex;
-          const isPast = seg.idx < activeIndex;
-          const fillScale = isPast || isActive ? 1 : 0;
-
-          return (
-            <button
-              key={seg.idx}
-              type="button"
-              role="tab"
-              aria-selected={isActive}
-              aria-label={seg.label}
-              disabled={!seg.canNavigate && !isActive}
-              onClick={() => {
-                if (seg.canNavigate) seg.onClick();
-              }}
-              className={`group/dot py-2 flex-1 max-w-[36px] rounded-full focus:outline-none focus-visible:ring-1 focus-visible:ring-[var(--brand-on-dark,#FF8F63)] ${
-                seg.canNavigate ? 'cursor-pointer' : 'cursor-default'
-              }`}
-            >
-              <span className="block h-[3px] w-full rounded-full bg-white/30 overflow-hidden transition-colors group-hover/dot:bg-white/45">
-                <span
-                  className={`block h-full w-full rounded-full transition-transform duration-300 ${
-                    isAr ? 'origin-right' : 'origin-left'
-                  } ${
-                    isActive
-                      ? 'bg-[var(--brand-on-dark,#FF8F63)] shadow-[0_0_8px_rgba(255,143,99,0.75)]'
-                      : 'bg-white/80'
-                  }`}
-                  style={{
-                    transform: `scaleX(${fillScale})`,
-                  }}
-                />
-              </span>
-            </button>
-          );
-        })}
-      </div>
-    );
-  };
-
   // Shared Renderer: Eyebrow + Headline + Subtext Visual Hierarchy Unit with Cascade Reveal
   const renderQuestionHeader = (
     centered: boolean,
@@ -2549,84 +2444,117 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
 
   const flowMaxWidthClass =
     currentStep === 10
-      ? 'max-w-[1120px]'
+      ? 'max-w-[920px]'
       : currentStep === 8
-      ? 'max-w-[1180px]'
-      : currentStep === 11
       ? 'max-w-[960px]'
+      : currentStep === 11
+      ? 'max-w-[820px]'
       : currentStep === 6 || currentStep === 7 || currentStep === 9
-      ? 'max-w-[880px]'
-      : 'max-w-[780px]';
+      ? 'max-w-[780px]'
+      : 'max-w-[680px]';
+
+  const stageStepLabel = isAuthStage
+    ? '01 / 12'
+    : isLanguageStage || isPasswordStage
+    ? '01 / 12'
+    : `${String(Math.min(MAX_ONBOARDING_STEP + 1, currentStep + 1)).padStart(2, '0')} / ${MAX_ONBOARDING_STEP + 1}`;
+
+  const handleRightCanvasClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    const target = e.target as HTMLElement | null;
+    if (!target || isAuthStage) return;
+    if (target.closest('[data-testid="onb-floating-nav"], #onb-step-11-launch, button:disabled')) {
+      return;
+    }
+    if (target.closest('button, [role="radio"], [role="option"], [role="checkbox"], input[type="radio"], input[type="checkbox"]')) {
+      setBallPulseKey((k) => k + 1);
+    }
+  };
 
   return (
-    <OnboardingBackdrop
-      variant="light"
-      stageMode={isAuthStage ? 'auth' : 'flow'}
-      ribPitch={14}
-      blur={3}
-      dir={isAr ? 'rtl' : 'ltr'}
-      isLaunching={isLaunchingToDashboard}
-      className="selection:bg-[var(--pri)] selection:text-[var(--on-pri)]"
+    <div
+      data-pal="default"
+      data-theme="light"
+      data-mode="light"
+      data-stage={isAuthStage ? 'auth' : 'flow'}
+      data-launching={isLaunchingToDashboard ? 'true' : undefined}
+      dir="ltr"
+      className="onboarding-backdrop onboarding-backdrop--light onb-pure-white-shell selection:bg-[var(--pri)] selection:text-[var(--on-pri)]"
     >
-      {/* Main Responsive Workstation Canvas + Overlay Controls */}
-      <div className="relative z-10 flex-1 min-h-0 w-full flex flex-col">
+      {/* Mobile Compact Top Stage (< lg) — seamless #FAF9F7 background */}
+      <OnboardingColumnStage
+        stepIndex={columnStep}
+        maxStep={Math.max(MAX_ONBOARDING_STEP, columnStep + 1)}
+        isAuthStage={isAuthStage}
+        isFinalStep={currentStep >= MAX_ONBOARDING_STEP}
+        pulseKey={ballPulseKey}
+        isLaunching={isLaunchingToDashboard}
+        compact
+        className="lg:hidden w-full h-[184px] shrink-0"
+      />
+
+      {/* Desktop Full-Viewport Seamless Stage (unclipped, always anchored left even in Arabic RTL) */}
+      <OnboardingColumnStage
+        stepIndex={columnStep}
+        maxStep={Math.max(MAX_ONBOARDING_STEP, columnStep + 1)}
+        isAuthStage={isAuthStage}
+        isFinalStep={currentStep >= MAX_ONBOARDING_STEP}
+        pulseKey={ballPulseKey}
+        isLaunching={isLaunchingToDashboard}
+        fullscreen
+        className="hidden lg:block"
+      />
+
+      {/* Physical-left spacer preserving exact desktop column layout with zero clipping border */}
+      <div
+        aria-hidden="true"
+        className="hidden lg:block w-[clamp(340px,36vw,500px)] h-full shrink-0 pointer-events-none"
+      />
+
+      {/* Right Onboarding Steps Canvas (transparent on desktop so incoming column never clips) */}
+      <div
+        dir={isAr ? 'rtl' : 'ltr'}
+        onClick={handleRightCanvasClick}
+        className="relative z-10 flex-1 min-w-0 min-h-0 h-full flex flex-col bg-[#FAF9F7] lg:bg-transparent"
+      >
         <main
           ref={mainScrollRef}
-          className={`relative w-full max-w-[1520px] mx-auto px-[clamp(16px,3vw,44px)] pt-[clamp(8px,1.5dvh,20px)] ${
+          className={`relative w-full mx-auto px-[clamp(20px,3.5vw,56px)] pt-[clamp(16px,2.5dvh,32px)] ${
             !isAuthStage
-              ? 'pb-[78px] overflow-y-auto'
+              ? 'pb-[88px] overflow-y-auto'
               : !isTightHeight
-              ? 'pb-[clamp(8px,1.5dvh,20px)] overflow-visible'
-              : 'pb-[32px] overflow-y-auto'
+              ? 'pb-[clamp(16px,2.5dvh,32px)] overflow-y-auto'
+              : 'pb-[36px] overflow-y-auto'
           } flex-1 min-h-0 flex flex-col items-center`}
         >
           <div
-            className={`relative w-full min-h-0 flex-1 flex flex-col ${
-              isAuthStage ? 'lg:max-h-[min(860px,calc(42vw*1.5))] my-auto' : ''
+            className={`relative w-full min-h-0 flex-1 flex flex-col items-center ${
+              isAuthStage ? 'justify-center my-auto' : ''
             }`}
           >
           {isAuthStage ? (
             /* =============================================================== */
-            /* AUTH STAGE: FULL-BLEED SPLIT (SHOWCASE EDGE + CLEAN WHITE FORM) */
+            /* AUTH STAGE: CLEAN PURE-WHITE FORM (LEFT STAGE HOLDS THE COLUMN) */
             /* =============================================================== */
             <motion.div
               key="stage-auth"
-              initial={
-                curtainState && !curtainState.swapped
-                  ? isReducedMotion
-                    ? { opacity: 0 }
-                    : { opacity: 0.72, y: -24, scale: 0.99 }
-                  : false
-              }
+              initial={isReducedMotion ? { opacity: 0 } : { opacity: 0.01, y: 12 }}
               animate={
                 isLaunchingToDashboard
                   ? isReducedMotion
                     ? { opacity: 0 }
-                    : { opacity: 0.08, y: -38, scale: 0.975 }
-                  : curtainState && !curtainState.swapped
-                  ? { opacity: 0.28, y: -28, scale: 0.985 }
-                  : { opacity: 1, y: 0, scale: 1 }
+                    : { opacity: 0.08, y: -24 }
+                  : { opacity: 1, y: 0 }
               }
               transition={
                 isReducedMotion
                   ? { duration: 0.12 }
-                  : isLaunchingToDashboard || (curtainState && !curtainState.swapped)
-                  ? { duration: 0.48, ease: [0.76, 0, 0.24, 1] }
-                  : { duration: 0.36, ease: [0.16, 1, 0.3, 1] }
+                  : { duration: 0.28, ease: [0.16, 1, 0.3, 1] }
               }
-              style={{ willChange: 'transform, opacity', '--cascade-base': `${cascadeBaseMs}ms` } as React.CSSProperties}
-              className="w-full min-h-full flex-1 flex flex-col justify-center lg:flex-row lg:items-stretch lg:justify-between lg:gap-[clamp(48px,5vw,96px)]"
+              style={{ '--cascade-base': `${cascadeBaseMs}ms` } as React.CSSProperties}
+              className="w-full max-w-[460px] mx-auto flex flex-col justify-center py-4"
             >
-              {/* Left Column: Frameless Showcase Photography */}
-              <div
-                style={{ '--cascade-idx': 0, '--cascade-step': '46ms', '--cascade-y': '12px', '--cascade-scale': '0.99' } as React.CSSProperties}
-                className="onb-cascade-item hidden lg:flex shrink-0 h-full min-h-0 flex-col items-center justify-center"
-              >
-                <OnboardingShowcaseCard isAr={isAr} />
-              </div>
-
-              {/* Right Column: Returning User Play-to-Enter OR New Account Form */}
-              <div className="w-full max-w-[560px] lg:flex-1 lg:min-w-[420px] lg:max-w-[560px] mx-auto lg:mx-0 h-full min-h-0 flex flex-col justify-center gap-[clamp(20px,2.8dvh,28px)] py-[clamp(8px,1.5dvh,16px)] overflow-visible">
+              {/* Auth / Returning User Form */}
+              <div className="w-full max-w-[460px] mx-auto flex flex-col justify-center gap-[clamp(20px,2.8dvh,28px)] overflow-visible">
               {isReturningPlayStage ? (
                 <div className="w-full max-w-[440px] flex flex-col justify-center gap-[clamp(22px,3dvh,32px)]">
                   {/* Top Anchor: Brand Lockup */}
@@ -3076,43 +3004,57 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
             </motion.div>
           ) : (
             /* =============================================================== */
-            /* STAGE 1..11: CENTERED FLOATING CANVAS (NO LEFT IMAGE)           */
+            /* STAGE 1..11: CLEAN RIGHT-SIDE CANVAS                            */
             /* =============================================================== */
+            <AnimatePresence mode="wait" initial={false}>
             <motion.div
-              key="stage-flow"
+              key={`stage-flow-${isPasswordStage ? 'pw' : isLanguageStage ? 'lang' : currentStep}`}
               initial={
-                curtainState?.swapped
-                  ? false
-                  : isReducedMotion
+                isReducedMotion
                   ? { opacity: 0 }
-                  : { opacity: 0.72, y: stageDirection >= 0 ? 24 : -24, scale: 0.99 }
+                  : {
+                      opacity: 0,
+                      y: stageDirection >= 0 ? 18 : -16,
+                      x: stageDirection >= 0 ? (isAr ? -8 : 8) : isAr ? 6 : -6,
+                    }
               }
               animate={
                 isLaunchingToDashboard
                   ? isReducedMotion
                     ? { opacity: 0 }
-                    : { opacity: 0.08, y: -38, scale: 0.975 }
-                  : curtainState && !curtainState.swapped
-                  ? curtainState.direction === 'forward'
-                    ? { opacity: 0.28, y: -24, scale: 0.985 }
-                    : { opacity: 0.28, y: 24, scale: 0.985 }
-                  : { opacity: 1, y: 0, scale: 1 }
+                    : { opacity: 0, y: -20, x: 0 }
+                  : { opacity: 1, y: 0, x: 0 }
+              }
+              exit={
+                isReducedMotion
+                  ? { opacity: 0, transition: { duration: 0.08 } }
+                  : {
+                      opacity: 0,
+                      y: stageDirection >= 0 ? -10 : 10,
+                      x: stageDirection >= 0 ? (isAr ? 4 : -4) : 0,
+                      transition: { duration: 0.14, ease: [0.4, 0, 1, 1] },
+                    }
               }
               transition={
                 isReducedMotion
-                  ? { duration: 0.12 }
-                  : isLaunchingToDashboard || (curtainState && !curtainState.swapped)
-                  ? { duration: 0.48, ease: [0.76, 0, 0.24, 1] }
-                  : { duration: 0.36, ease: [0.16, 1, 0.3, 1] }
+                  ? { duration: 0.1 }
+                  : { duration: 0.34, ease: [0.22, 1, 0.36, 1] }
               }
-              style={{ willChange: 'transform, opacity', '--cascade-base': `${cascadeBaseMs}ms` } as React.CSSProperties}
+              style={
+                {
+                  '--cascade-base': `${cascadeBaseMs}ms`,
+                  '--cascade-x': stageDirection >= 0 ? (isAr ? '-6px' : '6px') : isAr ? '4px' : '-4px',
+                  '--cascade-y': stageDirection >= 0 ? '18px' : '-14px',
+                  '--cascade-text-y': stageDirection >= 0 ? '10px' : '-8px',
+                } as React.CSSProperties
+              }
               className={`mx-auto w-full ${flowMaxWidthClass} ${
                 currentStep === 6 ? 'h-full min-h-0' : 'min-h-full'
-              } flex-1 flex flex-col justify-start py-[clamp(6px,1.4dvh,16px)]`}
+              } flex-1 flex flex-col justify-start py-[clamp(4px,1.2dvh,12px)]`}
               onTouchStart={handleTouchStart}
               onTouchEnd={handleTouchEnd}
             >
-              {/* Zone 1 + Zone 2: Centered Brand Mark, Top Meta & Question Header */}
+              {/* Zone 1 + Zone 2: Centered Brand Mark & Question Header */}
               <div className="flex flex-col items-center gap-[clamp(10px,1.7dvh,18px)] shrink-0 w-full">
                 <div className="flex flex-col items-center gap-[var(--s2,8px)] w-full max-w-[780px]">
                   <div className="flex items-center justify-center">
@@ -3123,7 +3065,6 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
                       isReducedMotion={isReducedMotion}
                     />
                   </div>
-                  {renderProgressTrack(true)}
                 </div>
                 {renderQuestionHeader(true, false, false)}
               </div>
@@ -5149,6 +5090,7 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
                 </div>
               </div>
             </motion.div>
+            </AnimatePresence>
           )}
           </div>
         </main>
@@ -5216,17 +5158,6 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
         workspaceName={workspaceName.trim()}
         categoryTitle={activeCategoryTitle}
       />
-
-      {/* Staggered Vertical Columns Curtain Across Major Stage Boundaries */}
-      {curtainState && (
-        <StairsTransitionCurtain
-          key={curtainState.id}
-          direction={curtainState.direction}
-          columnCount={curtainState.columnCount}
-          isAr={isAr}
-        />
-      )}
-
-    </OnboardingBackdrop>
+    </div>
   );
 };

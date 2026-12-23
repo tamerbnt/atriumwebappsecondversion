@@ -41,7 +41,6 @@ import { AtriumButton } from '../ui/AtriumButton';
 import { AtriumCheckbox } from '../ui/AtriumCheckbox';
 import { KineticModalShell } from '../ui/kinetic/KineticModalShell';
 import { OnboardingBackdrop } from './OnboardingBackdrop';
-import { OnboardingShowcaseCard } from './OnboardingShowcaseCard';
 import { LoginSpaceSelectorModal } from './LoginSpaceSelectorModal';
 
 interface LoginScreenProps {
@@ -243,6 +242,12 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
 
   const handleGoogleLogin = async () => {
     if (isGoogleLoading || isGoogleConnected) return;
+    if (import.meta.env.DEV && !cloudAuthConfigured) {
+      setError(null);
+      clearAuthTransitionErrorAction();
+      onStartOnboarding();
+      return;
+    }
     setIsGoogleLoading(true);
     setError(null);
     clearAuthTransitionErrorAction();
@@ -315,6 +320,10 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
     e.preventDefault();
     setError(null);
     clearAuthTransitionErrorAction();
+    if (import.meta.env.DEV && !cloudAuthConfigured) {
+      onStartOnboarding();
+      return;
+    }
     if (!email.trim()) {
       setError(
         isAr
@@ -997,18 +1006,10 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
           <div className="relative w-full min-h-0 flex-1 flex flex-col max-h-[860px] my-auto">
             <div
               style={{ '--cascade-base': '20ms' } as React.CSSProperties}
-              className="w-full min-h-full flex-1 flex flex-col justify-center lg:flex-row lg:items-stretch lg:justify-between lg:gap-[clamp(48px,5vw,96px)]"
+              className="w-full min-h-full flex-1 flex flex-col justify-center items-center"
             >
-              {/* Left Column: Frameless Showcase Photography */}
-              <div
-                style={{ '--cascade-idx': 0, '--cascade-step': '46ms', '--cascade-y': '12px', '--cascade-scale': '0.99' } as React.CSSProperties}
-                className="onb-cascade-item hidden lg:flex shrink-0 h-full min-h-0 flex-col items-center justify-center"
-              >
-                <OnboardingShowcaseCard isAr={isAr} />
-              </div>
-
-              {/* Right Column: Login Form */}
-              <div className="w-full max-w-[560px] lg:flex-1 lg:min-w-[420px] lg:max-w-[560px] mx-auto lg:mx-0 h-full min-h-0 flex flex-col justify-center gap-[clamp(20px,2.8dvh,28px)] py-[clamp(8px,1.5dvh,16px)] overflow-visible">
+              {/* Centered Login Form */}
+              <div className="w-full max-w-[460px] mx-auto min-h-0 flex flex-col justify-center gap-[clamp(20px,2.8dvh,28px)] py-[clamp(8px,1.5dvh,16px)] overflow-visible">
                 {/* Top Row: Brand Anchor */}
                 <div className="flex flex-col gap-[clamp(16px,2.4dvh,24px)] shrink-0">
                   <div className="flex items-center justify-between gap-3">

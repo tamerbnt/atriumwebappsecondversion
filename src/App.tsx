@@ -3342,8 +3342,8 @@ export default function App() {
       ) : showPowerOnboarding ? (
         <React.Suspense fallback={<div className="min-h-dvh w-full bg-[#0C0A09]" />}>
           <PowerOnboardingScreen
-            key={showDevPreview ? 'dev-step-8-preview' : 'onboarding-main'}
-            initialStep={showDevPreview ? 8 : 0}
+            key={showDevPreview ? 'dev-step-0-preview' : 'onboarding-main'}
+            initialStep={0}
             authLandingMode={
               showReturningPlayScreen ? 'returning_play' : 'onboarding'
             }
@@ -3759,11 +3759,7 @@ export default function App() {
       <GlobalPrintRecoveryOverlay />
 
       {import.meta.env.DEV && !isAuthenticated && (
-        <div
-          className={`fixed z-[9955] bottom-4 flex items-center gap-2 ${
-            showDevPreview ? 'start-4' : 'end-4'
-          }`}
-        >
+        <div className="fixed z-[9955] top-3 left-3 flex items-center gap-2">
           <button
             type="button"
             data-no-liquid="true"
@@ -3789,7 +3785,7 @@ export default function App() {
             className="h-9 px-3.5 rounded-full inline-flex items-center gap-2 text-[12px] font-semibold tracking-[0.01em] bg-[#181512]/88 hover:bg-[#241E1A] text-[#FAF5F0] border border-[#FF8F63]/40 backdrop-blur-md shadow-[0_8px_24px_rgba(0,0,0,0.45)] transition-colors cursor-pointer"
           >
             <span className="w-2 h-2 rounded-full bg-[#FF8F63]" aria-hidden="true" />
-            <span>{showDevPreview ? 'Exit Dev Preview' : 'Dev: Categories'}</span>
+            <span>{showDevPreview ? 'Exit Dev Preview' : 'Dev: Onboarding'}</span>
           </button>
         </div>
       )}

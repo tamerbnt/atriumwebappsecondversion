@@ -10,7 +10,6 @@ import {
 } from '../../services/store';
 import { t } from '../../utils/i18n';
 import { OnboardingBackdrop } from './OnboardingBackdrop';
-import { OnboardingShowcaseCard } from './OnboardingShowcaseCard';
 import { OnboardingPasswordStep } from './OnboardingPasswordStep';
 import { LivePopoverPanel, popoverClasses } from '../ui/live/LivePopoverPanel';
 
@@ -67,18 +66,10 @@ export const CreatePasswordScreen: React.FC = () => {
           <div className="relative w-full min-h-0 flex-1 flex flex-col max-h-[860px] my-auto">
             <div
               style={{ '--cascade-base': '20ms' } as React.CSSProperties}
-              className="w-full min-h-full flex-1 flex flex-col justify-center lg:flex-row lg:items-stretch lg:justify-between lg:gap-[clamp(48px,5vw,96px)]"
+              className="w-full min-h-full flex-1 flex flex-col justify-center items-center"
             >
-              {/* Left Column: Frameless Showcase Photography */}
-              <div
-                style={{ '--cascade-idx': 0, '--cascade-step': '46ms', '--cascade-y': '12px', '--cascade-scale': '0.99' } as React.CSSProperties}
-                className="onb-cascade-item hidden lg:flex shrink-0 h-full min-h-0 flex-col items-center justify-center"
-              >
-                <OnboardingShowcaseCard isAr={isAr} />
-              </div>
-
-              {/* Right Column: Password Setup Form */}
-              <div className="w-full max-w-[560px] lg:flex-1 lg:min-w-[420px] lg:max-w-[560px] mx-auto lg:mx-0 h-full min-h-0 flex flex-col justify-center gap-[clamp(20px,2.8dvh,28px)] py-[clamp(8px,1.5dvh,16px)] overflow-visible">
+              {/* Centered Password Setup Form */}
+              <div className="w-full max-w-[460px] mx-auto min-h-0 flex flex-col justify-center gap-[clamp(20px,2.8dvh,28px)] py-[clamp(8px,1.5dvh,16px)] overflow-visible">
                 {/* Top Row: Brand Anchor + Language Switcher */}
                 <div className="flex flex-col gap-[clamp(16px,2.2dvh,22px)] shrink-0">
                   <div className="flex items-center justify-between gap-3">

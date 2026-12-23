@@ -1,79 +1,75 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
-import {
-  getAppliedMotionTier,
-  subscribeMotionTierChange,
-  type MotionTier,
-} from '../../utils/motionCoordinator';
 
-interface MotionContextValue {
+interface WebsiteMotionContextValue {
   reducedMotion: boolean;
-  setReducedMotionOverride: (value: boolean | null) => void;
-  toggleReducedMotion: () => void;
-  scrollContainerRef?: React.RefObject<HTMLElement | null>;
 }
 
-const MotionReducedContext = createContext<MotionContextValue>({
+const WebsiteMotionContext = createContext<WebsiteMotionContextValue>({
   reducedMotion: false,
-  setReducedMotionOverride: () => {},
-  toggleReducedMotion: () => {},
 });
 
-function readDomMotionTier(): MotionTier {
+function readReducedMotion(): boolean {
   if (typeof document !== 'undefined') {
     const attr = document.documentElement.getAttribute('data-atr-motion');
-    if (attr === 'off' || attr === 'lite' || attr === 'full') return attr;
+    if (attr === 'off') return true;
   }
-  return getAppliedMotionTier();
+  if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+    try {
+      return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    } catch {
+      return false;
+    }
+  }
+  return false;
 }
 
-export const MotionReducedProvider: React.FC<{
+export interface MotionReducedProviderProps {
+  forcedReducedMotion?: boolean;
   children: React.ReactNode;
-  forcedReduced?: boolean;
-  scrollContainerRef?: React.RefObject<HTMLElement | null>;
-}> = ({ children, forcedReduced, scrollContainerRef }) => {
-  const [systemReduced, setSystemReduced] = useState<boolean>(() => {
-    if (typeof window === 'undefined' || !window.matchMedia) return false;
-    return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  });
-  const [motionTier, setMotionTier] = useState<MotionTier>(readDomMotionTier);
-  const [override, setOverride] = useState<boolean | null>(null);
+}
+
+export const MotionReducedProvider: React.FC<MotionReducedProviderProps> = ({
+  forcedReducedMotion,
+  children,
+}) => {
+  const [systemReduced, setSystemReduced] = useState<boolean>(() => readReducedMotion());
 
   useEffect(() => {
-    const unsubTier = subscribeMotionTierChange((tier) => {
-      setMotionTier(tier);
-    });
-    setMotionTier(readDomMotionTier());
+    if (typeof document === 'undefined') return;
+    const sync = () => setSystemReduced(readReducedMotion());
+    sync();
 
-    if (typeof window === 'undefined' || !window.matchMedia) {
-      return unsubTier;
+    const observer = new MutationObserver(sync);
+    observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['data-atr-motion'],
+    });
+
+    const mql =
+      typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+        ? window.matchMedia('(prefers-reduced-motion: reduce)')
+        : null;
+    if (mql?.addEventListener) {
+      mql.addEventListener('change', sync);
     }
-    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
-    const onChange = (e: MediaQueryListEvent) => setSystemReduced(e.matches);
-    mq.addEventListener?.('change', onChange);
+
     return () => {
-      unsubTier();
-      mq.removeEventListener?.('change', onChange);
+      observer.disconnect();
+      if (mql?.removeEventListener) {
+        mql.removeEventListener('change', sync);
+      }
     };
   }, []);
 
-  const reducedMotion =
-    forcedReduced ?? override ?? (motionTier === 'off' || motionTier === 'lite' || systemReduced);
+  const reducedMotion = forcedReducedMotion !== undefined ? Boolean(forcedReducedMotion) : systemReduced;
 
   return (
-    <MotionReducedContext.Provider
-      value={{
-        reducedMotion,
-        setReducedMotionOverride: setOverride,
-        toggleReducedMotion: () =>
-          setOverride((prev) => !(prev ?? (motionTier !== 'full' || systemReduced))),
-        scrollContainerRef,
-      }}
-    >
+    <WebsiteMotionContext.Provider value={{ reducedMotion }}>
       {children}
-    </MotionReducedContext.Provider>
+    </WebsiteMotionContext.Provider>
   );
 };
 
-export function useWebsiteMotion(): MotionContextValue {
-  return useContext(MotionReducedContext);
+export function useWebsiteMotion(): WebsiteMotionContextValue {
+  return useContext(WebsiteMotionContext);
 }

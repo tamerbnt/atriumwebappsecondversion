@@ -1,101 +1,59 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, type RefObject } from 'react';
 
-const FOCUSABLE_SELECTOR = [
-  'a[href]',
-  'button:not([disabled])',
-  'input:not([disabled]):not([type="hidden"])',
-  'select:not([disabled])',
-  'textarea:not([disabled])',
-  '[tabindex]:not([tabindex="-1"])',
-].join(', ');
-
-/**
- * Traps Tab/Shift+Tab inside an open modal/drawer/lightbox panel, moves initial focus
- * into the dialog when opened, handles Escape, and restores focus to the trigger on close.
- */
 export function useDialogFocusTrap(
   open: boolean,
-  panelRef: React.RefObject<HTMLElement | null>,
-  onClose: () => void
-) {
-  const previousFocusRef = useRef<HTMLElement | null>(null);
-  const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
-
+  containerRef: RefObject<HTMLElement | null>,
+  onClose?: () => void
+): void {
   useEffect(() => {
-    if (!open) return;
+    if (!open || typeof document === 'undefined') return;
+    const prevActive = document.activeElement as HTMLElement | null;
+    const container = containerRef.current;
 
-    const activeEl = document.activeElement;
-    if (activeEl instanceof HTMLElement) {
-      previousFocusRef.current = activeEl;
-    }
-
-    const getFocusable = (): HTMLElement[] => {
-      const container = panelRef.current;
-      if (!container) return [];
-      const nodes = Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR));
-      return nodes.filter(
-        (el) =>
-          !el.hasAttribute('disabled') &&
-          el.getAttribute('aria-hidden') !== 'true' &&
-          (el.offsetWidth > 0 || el.offsetHeight > 0 || el.getClientRects().length > 0)
-      );
+    const getFocusable = () => {
+      if (!container) return [] as HTMLElement[];
+      return Array.from(
+        container.querySelectorAll<HTMLElement>(
+          'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])'
+        )
+      ).filter((el) => el.offsetParent !== null);
     };
 
-    const focusTimer = window.setTimeout(() => {
-      const container = panelRef.current;
-      if (!container) return;
-      const items = getFocusable();
-      if (items.length > 0) {
-        items[0].focus({ preventScroll: true });
-      } else {
-        if (!container.hasAttribute('tabindex')) {
-          container.setAttribute('tabindex', '-1');
-        }
-        container.focus({ preventScroll: true });
-      }
-    }, 20);
+    const focusable = getFocusable();
+    if (focusable[0]) {
+      focusable[0].focus();
+    } else if (container) {
+      container.setAttribute('tabindex', '-1');
+      container.focus();
+    }
 
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
+      if (e.key === 'Escape' && onClose) {
         e.preventDefault();
-        onCloseRef.current();
+        onClose();
         return;
       }
-      if (e.key !== 'Tab') return;
-
-      const items = getFocusable();
-      if (items.length === 0) return;
-
-      const first = items[0];
-      const last = items[items.length - 1];
-      const current = document.activeElement as HTMLElement | null;
-
-      if (e.shiftKey) {
-        if (!current || current === first || !panelRef.current?.contains(current)) {
+      if (e.key === 'Tab') {
+        const items = getFocusable();
+        if (items.length === 0) return;
+        const first = items[0];
+        const last = items[items.length - 1];
+        if (e.shiftKey && document.activeElement === first) {
           e.preventDefault();
           last.focus();
-        }
-      } else {
-        if (!current || current === last || !panelRef.current?.contains(current)) {
+        } else if (!e.shiftKey && document.activeElement === last) {
           e.preventDefault();
           first.focus();
         }
       }
     };
 
-    window.addEventListener('keydown', onKeyDown);
-
+    document.addEventListener('keydown', onKeyDown);
     return () => {
-      window.clearTimeout(focusTimer);
-      window.removeEventListener('keydown', onKeyDown);
-      const prev = previousFocusRef.current;
-      if (prev && prev.isConnected) {
-        window.setTimeout(() => {
-          prev.focus({ preventScroll: true });
-        }, 10);
+      document.removeEventListener('keydown', onKeyDown);
+      if (prevActive && typeof prevActive.focus === 'function') {
+        prevActive.focus();
       }
-      previousFocusRef.current = null;
     };
-  }, [open, panelRef]);
+  }, [open, containerRef, onClose]);
 }

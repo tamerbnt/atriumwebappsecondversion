@@ -1177,3 +1177,107 @@ html[data-atr-motion="off"] .atr-loader-rim {
   }
 }
 
+/* ========================================================================= */
+/* PURE-WHITE GALLERY ONBOARDING SHELL (2.5D Ball-on-Column Split Stage)     */
+/* ========================================================================= */
+.onb-pure-white-shell {
+  --ob-base: #FAF9F7;
+  --ob-card-bg: #FFFFFF;
+  --ob-card-border: rgba(20, 17, 15, 0.09);
+  --ob-card-shadow: 0 8px 24px -16px rgba(20, 17, 15, 0.09);
+  --ob-inner-bg: #FFFFFF;
+  --ob-inner-bg-hover: #F5F2EE;
+  --ob-inner-bg-subtle: #FAF9F7;
+  --ob-inner-border: rgba(20, 17, 15, 0.11);
+  --ob-inner-border-soft: rgba(20, 17, 15, 0.14);
+  --ob-inner-border-hover: rgba(20, 17, 15, 0.28);
+  --ob-inner-selected-bg: rgba(226, 36, 0, 0.055);
+  --ob-inner-selected-bg-strong: rgba(226, 36, 0, 0.10);
+  --ob-inner-selected-border: rgba(226, 36, 0, 0.48);
+  --pri: #E22400;
+  --pri-h: #C41D00;
+  background: #FAF9F7 !important;
+  display: flex;
+  flex-direction: column;
+}
+
+@media (min-width: 1024px) {
+  .onb-pure-white-shell {
+    flex-direction: row;
+  }
+}
+
+.onb-pure-white-shell [data-testid="onb-floating-nav"] button:not(#onb-step-11-launch):not([data-kind="continue"]) {
+  background-color: #FFFFFF;
+  border-color: rgba(20, 17, 15, 0.14);
+  color: #14110F;
+}
+
+.onb-pure-white-shell [data-testid="onb-floating-nav"] button:not(#onb-step-11-launch):not([data-kind="continue"]):hover {
+  background-color: #F6F4F1;
+}
+
+.onb-pure-white-shell .onboarding-backdrop-content {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0%;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+}
+
+/* Camera-coupled pure-rise reveal: zero bounce, zero permanent GPU layer pinning */
+@keyframes obPureRise {
+  0% {
+    opacity: 0;
+    transform: translate3d(var(--cascade-x, 0px), var(--cascade-y, 18px), 0);
+  }
+  55% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.onb-pure-white-shell .onb-cascade-item {
+  animation: obPureRise var(--cascade-dur, 400ms) cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  animation-delay: calc(min(var(--cascade-idx, 0), 8) * var(--cascade-step, 28ms) + var(--cascade-base, 24ms));
+  will-change: auto;
+}
+
+.onb-pure-white-shell .onb-cascade-text {
+  --cascade-y: var(--cascade-text-y, 10px);
+  --cascade-dur: 320ms;
+}
+
+/* Matte, heavy card interaction matching zero-bounce sphere physics */
+.onb-pure-white-shell button.onb-cascade-item:hover,
+.onb-pure-white-shell [role="radio"].onb-cascade-item:hover,
+.onb-pure-white-shell [role="checkbox"].onb-cascade-item:hover {
+  transform: none;
+}
+
+.onb-pure-white-shell button.onb-cascade-item:active,
+.onb-pure-white-shell [role="radio"].onb-cascade-item:active,
+.onb-pure-white-shell [role="checkbox"].onb-cascade-item:active {
+  transform: scale(0.988);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .onb-pure-white-shell .onb-cascade-item,
+  .onb-pure-white-shell .onb-cascade-text {
+    animation: none !important;
+    opacity: 1 !important;
+    transform: none !important;
+  }
+}
+
+html[data-atr-motion="off"] .onb-pure-white-shell .onb-cascade-item,
+html[data-atr-motion="off"] .onb-pure-white-shell .onb-cascade-text {
+  animation: none !important;
+  opacity: 1 !important;
+  transform: none !important;
+}
