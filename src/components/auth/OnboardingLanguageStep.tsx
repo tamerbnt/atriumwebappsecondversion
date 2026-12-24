@@ -62,7 +62,6 @@ export const OnboardingLanguageStep: React.FC<OnboardingLanguageStepProps> = ({
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-[var(--ob-grid-gap,12px)] w-full">
         {LANGUAGE_OPTIONS.map((opt, idx) => {
           const isSelected = language === opt.code;
-          const desc = isAr ? opt.descAr : isFr ? opt.descFr : opt.descEn;
 
           return (
             <button
@@ -74,9 +73,9 @@ export const OnboardingLanguageStep: React.FC<OnboardingLanguageStepProps> = ({
               data-sq-border="solid"
               onClick={() => onSelectLanguage(opt.code)}
               style={{ '--cascade-idx': idx + 2, '--cascade-step': '46ms' } as React.CSSProperties}
-              className={`onb-cascade-item group relative p-[clamp(14px,2.2dvh,20px)] rounded-[var(--r-card,18px)] text-start transition-[background-color,transform,border-color] duration-200 cursor-pointer flex flex-col justify-between gap-[var(--s4,16px)] min-h-[146px] ${
+              className={`onb-cascade-item group relative p-[clamp(14px,2.2dvh,20px)] rounded-[var(--r-card,18px)] text-start transition-[background-color,transform,border-color] duration-200 cursor-pointer flex flex-col justify-between gap-[var(--s3,12px)] min-h-[108px] ${
                 isSelected
-                  ? 'bg-[var(--ob-accent-tint-bg)] [--sq-stroke:var(--ob-amber)]'
+                  ? 'bg-[var(--ob-inner-selected-bg)] [--sq-stroke:var(--ob-inner-selected-border)]'
                   : 'bg-[var(--ob-inner-bg-subtle)] hover:bg-[var(--ob-inner-bg-hover)] [--sq-stroke:var(--ob-inner-border-soft)] hover:[--sq-stroke:var(--ob-inner-border-hover)]'
               }`}
             >
@@ -86,7 +85,7 @@ export const OnboardingLanguageStep: React.FC<OnboardingLanguageStepProps> = ({
                   data-sq-border="solid"
                   className={`w-[42px] h-[42px] rounded-[12px] flex items-center justify-center t-small font-bold tracking-[0.06em] shrink-0 transition-colors ${
                     isSelected
-                      ? 'bg-[var(--ob-accent-tint-strong)] text-[var(--ob-accent-fg)] [--sq-stroke:var(--ob-accent-tint-border)]'
+                      ? 'bg-[var(--ob-inner-selected-bg-strong)] text-[var(--ob-text-heading)] [--sq-stroke:var(--ob-inner-selected-border)]'
                       : 'bg-[var(--ob-inner-bg-elevated)] text-[var(--ob-text-body)] [--sq-stroke:var(--ob-inner-border-soft)] group-hover:text-[var(--ob-text-heading)]'
                   }`}
                 >
@@ -94,7 +93,7 @@ export const OnboardingLanguageStep: React.FC<OnboardingLanguageStepProps> = ({
                 </div>
 
                 {isSelected ? (
-                  <span className="w-[24px] h-[24px] rounded-full bg-[var(--ob-amber)] text-[var(--ob-on-accent)] flex items-center justify-center shrink-0 [box-shadow:var(--ob-accent-glow)]">
+                  <span className="w-[24px] h-[24px] rounded-full bg-[var(--ob-text-heading)] text-[var(--ob-inner-bg)] flex items-center justify-center shrink-0">
                     <Check size={14} strokeWidth={2.6} aria-hidden="true" />
                   </span>
                 ) : (
@@ -105,18 +104,13 @@ export const OnboardingLanguageStep: React.FC<OnboardingLanguageStepProps> = ({
                 )}
               </div>
 
-              <div className="flex flex-col gap-1 min-w-0">
+              <div className="min-w-0">
                 <div
                   dir={opt.code === 'ar' ? 'rtl' : 'ltr'}
-                  className={`text-[19px] font-bold leading-snug transition-colors ${
-                    isSelected ? 'text-[var(--ob-text-heading)]' : 'text-[var(--ob-text-heading)]'
-                  }`}
+                  className="text-[19px] font-bold leading-snug transition-colors text-[var(--ob-text-heading)]"
                 >
                   {opt.nativeName}
                 </div>
-                <p className="t-cap text-[var(--ob-text-muted)] leading-snug">
-                  {desc}
-                </p>
               </div>
             </button>
           );

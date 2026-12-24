@@ -6289,6 +6289,52 @@ html[data-atr-motion='off'] .atr-setup-cta:focus-visible .atr-setup-cta-arrow-le
   );
 }
 
+/* High-contrast Atrium vermilion-ceramic column tone for light-to-light auth/login returns */
+.stairs-curtain-root[data-tone="warm"] .stairs-curtain-scrim {
+  background: radial-gradient(
+    ellipse 95% 75% at 50% 35%,
+    rgba(255, 228, 212, 0.52) 0%,
+    rgba(250, 249, 247, 0.82) 78%
+  );
+}
+
+.stairs-curtain-root[data-tone="warm"] .stairs-curtain-col-fill {
+  background:
+    linear-gradient(
+      90deg,
+      rgba(68, 4, 0, 0.22) 0%,
+      rgba(255, 130, 82, 0.14) 50%,
+      rgba(255, 198, 170, 0.22) 100%
+    ),
+    linear-gradient(
+      180deg,
+      #FF4D1A 0%,
+      #E62604 40%,
+      #B01200 78%,
+      #6E0800 100%
+    );
+}
+
+.stairs-curtain-root[data-tone="warm"] .stairs-curtain-crest--top {
+  background: linear-gradient(
+    to bottom,
+    transparent 0%,
+    rgba(255, 132, 82, 0.28) 42%,
+    rgba(255, 77, 26, 0.82) 82%,
+    #FF4D1A 100%
+  );
+}
+
+.stairs-curtain-root[data-tone="warm"] .stairs-curtain-crest--bottom {
+  background: linear-gradient(
+    to top,
+    transparent 0%,
+    rgba(230, 74, 25, 0.28) 42%,
+    rgba(140, 14, 0, 0.82) 82%,
+    #6E0800 100%
+  );
+}
+
 .stairs-curtain-root[data-phase="single"][data-direction="forward"] .stairs-curtain-col {
   animation: stairs-col-pass-fwd 1.18s var(--stairs-delay, 0s) both;
 }

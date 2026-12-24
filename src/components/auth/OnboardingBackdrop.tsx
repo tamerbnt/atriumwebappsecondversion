@@ -72,7 +72,7 @@ export const OnboardingBackdrop: React.FC<OnboardingBackdropProps> = ({
       dir={dir}
     >
       <div className="onboarding-layer-base" aria-hidden="true" />
-      <ThermalGradientCanvas stageMode={stageMode} variant={variant} dir={dir} />
+      <ThermalGradientCanvas stageMode={stageMode} variant={variant} dir="ltr" />
       <div className="onboarding-layer-veil pointer-events-none" aria-hidden="true" />
       <div className="onboarding-backdrop-content">{children}</div>
     </div>

@@ -36,13 +36,13 @@
   --ob-inner-border: rgba(255, 255, 255, 0.08);
   --ob-inner-border-soft: rgba(255, 255, 255, 0.10);
   --ob-inner-border-hover: rgba(255, 255, 255, 0.22);
-  --ob-inner-selected-bg: rgba(232, 98, 44, 0.08);
-  --ob-inner-selected-bg-strong: rgba(255, 143, 99, 0.14);
-  --ob-inner-selected-border: rgba(255, 255, 255, 0.14);
-  --ob-accent-tint-bg: rgba(255, 143, 99, 0.12);
-  --ob-accent-tint-strong: rgba(255, 143, 99, 0.22);
-  --ob-accent-tint-border: rgba(255, 143, 99, 0.40);
-  --ob-accent-glow: 0 0 12px rgba(255, 143, 99, 0.5);
+  --ob-inner-selected-bg: rgba(255, 255, 255, 0.08);
+  --ob-inner-selected-bg-strong: rgba(255, 255, 255, 0.14);
+  --ob-inner-selected-border: rgba(255, 255, 255, 0.36);
+  --ob-accent-tint-bg: rgba(255, 255, 255, 0.08);
+  --ob-accent-tint-strong: rgba(255, 255, 255, 0.14);
+  --ob-accent-tint-border: rgba(255, 255, 255, 0.30);
+  --ob-accent-glow: none;
   --ob-accent-fg: #FF8F63;
   --ob-on-accent: #140F0D;
   --ob-track-bg: rgba(255, 255, 255, 0.12);
@@ -123,13 +123,13 @@
   --ob-inner-border: rgba(20, 17, 15, 0.14);
   --ob-inner-border-soft: rgba(20, 17, 15, 0.18);
   --ob-inner-border-hover: rgba(20, 17, 15, 0.34);
-  --ob-inner-selected-bg: rgba(201, 65, 20, 0.08);
-  --ob-inner-selected-bg-strong: rgba(201, 65, 20, 0.14);
-  --ob-inner-selected-border: rgba(201, 65, 20, 0.58);
-  --ob-accent-tint-bg: rgba(201, 65, 20, 0.09);
-  --ob-accent-tint-strong: rgba(201, 65, 20, 0.16);
-  --ob-accent-tint-border: rgba(201, 65, 20, 0.48);
-  --ob-accent-glow: 0 6px 16px -2px rgba(201, 65, 20, 0.34);
+  --ob-inner-selected-bg: rgba(20, 17, 15, 0.05);
+  --ob-inner-selected-bg-strong: rgba(20, 17, 15, 0.09);
+  --ob-inner-selected-border: rgba(20, 17, 15, 0.42);
+  --ob-accent-tint-bg: rgba(20, 17, 15, 0.05);
+  --ob-accent-tint-strong: rgba(20, 17, 15, 0.09);
+  --ob-accent-tint-border: rgba(20, 17, 15, 0.28);
+  --ob-accent-glow: none;
   --ob-accent-fg: #B83A10;
   --ob-on-accent: #FFFFFF;
   --ob-track-bg: rgba(20, 17, 15, 0.15);
@@ -767,12 +767,12 @@ html[data-atr-motion="off"] .onboarding-backdrop--light button[data-testid="onb-
   transform: translate3d(0, 0px, 0) scale(0.985);
 }
 .onboarding-backdrop--light article[data-testid^="onb-cat-card-"][aria-pressed="true"] {
-  border-color: rgba(201, 65, 20, 0.62);
-  background: linear-gradient(180deg, #FFF9F6 0%, #FFF1EB 100%);
+  border-color: rgba(15, 13, 11, 0.48);
+  background: #FFFFFF;
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.95),
-    0 2px 6px rgba(201, 65, 20, 0.12),
-    0 8px 20px -6px rgba(201, 65, 20, 0.20);
+    inset 0 1px 0 #FFFFFF,
+    0 2px 6px rgba(15, 13, 11, 0.07),
+    0 8px 20px -6px rgba(15, 13, 11, 0.10);
 }
 @media (prefers-reduced-motion: reduce) {
   .atr-checkbox-box,
@@ -1191,9 +1191,9 @@ html[data-atr-motion="off"] .atr-loader-rim {
   --ob-inner-border: rgba(20, 17, 15, 0.11);
   --ob-inner-border-soft: rgba(20, 17, 15, 0.14);
   --ob-inner-border-hover: rgba(20, 17, 15, 0.28);
-  --ob-inner-selected-bg: rgba(226, 36, 0, 0.055);
-  --ob-inner-selected-bg-strong: rgba(226, 36, 0, 0.10);
-  --ob-inner-selected-border: rgba(226, 36, 0, 0.48);
+  --ob-inner-selected-bg: rgba(20, 17, 15, 0.045);
+  --ob-inner-selected-bg-strong: rgba(20, 17, 15, 0.085);
+  --ob-inner-selected-border: rgba(20, 17, 15, 0.44);
   --pri: #E22400;
   --pri-h: #C41D00;
   background: #FAF9F7 !important;

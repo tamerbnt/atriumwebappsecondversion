@@ -117,6 +117,7 @@ import { tenantService } from '../../lib/supabase/services/tenantService';
 import { referralService } from '../../lib/supabase/services/referralService';
 import { resolveTransitionOrigin } from '../../utils/themeTransition';
 import { OnboardingColumnStage } from './OnboardingColumnStage';
+import { ThermalGradientCanvas } from './ThermalGradientCanvas';
 import { OnboardingLanguageStep } from './OnboardingLanguageStep';
 import { OnboardingPasswordStep } from './OnboardingPasswordStep';
 import { validateStaffPassword } from '../../utils/passwordSecurity';
@@ -255,6 +256,7 @@ interface PowerOnboardingScreenProps {
     commitEnterDashboard: () => void,
     hint?: DashboardTransitionHint
   ) => void;
+  onRequestBackToAuth?: (commitReturnToAuth: () => void) => void;
   initialStep?: number;
 }
 
@@ -338,6 +340,7 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
   onSwitchToLogin,
   authLandingMode = 'onboarding',
   onRequestDashboardTransition,
+  onRequestBackToAuth,
   initialStep = 0,
 }) => {
   const { completeOnboarding, logout, setLanguage, setThemeMode, setPalette } = useAtriumActions();
@@ -551,6 +554,30 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
   const isAuthStage = currentStep === 0 && !showLanguageStep && !showPasswordStep;
   const isLanguageStage = currentStep === 0 && showLanguageStep && !showPasswordStep;
   const isPasswordStage = currentStep === 0 && showPasswordStep;
+  const prevAuthStageRef = useRef<boolean>(isAuthStage);
+  const justExitedAuth = prevAuthStageRef.current && !isAuthStage;
+  useEffect(() => {
+    prevAuthStageRef.current = isAuthStage;
+  }, [isAuthStage]);
+  const [isThermalPaused, setIsThermalPaused] = useState<boolean>(!isAuthStage);
+  useEffect(() => {
+    if (isAuthStage) {
+      setIsThermalPaused(false);
+      return;
+    }
+    if (isReducedMotion) {
+      setIsThermalPaused(true);
+    }
+  }, [isAuthStage, isReducedMotion]);
+  const returnToAuthWithColumnTransition = () => {
+    if (onRequestBackToAuth) {
+      onRequestBackToAuth(() => {
+        setShowLanguageStep(false);
+      });
+      return;
+    }
+    setShowLanguageStep(false);
+  };
   const isReturningPlayStage =
     isAuthStage && authLandingMode === 'returning_play' && isAuthenticated && !forceCreateWorkspace;
   const isAr = language === 'ar';
@@ -628,7 +655,7 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
           return;
         }
         if (isLanguageStage) {
-          setShowLanguageStep(false);
+          returnToAuthWithColumnTransition();
           setTouchStartX(null);
           return;
         }
@@ -2230,7 +2257,7 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
                 return;
               }
               if (isLanguageStage) {
-                setShowLanguageStep(false);
+                returnToAuthWithColumnTransition();
                 return;
               }
               if (currentStep === 1) {
@@ -2240,7 +2267,7 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
               }
               goToStepImmediate(Math.max(0, currentStep - 1));
             }}
-            className="pointer-events-auto h-[36px] px-[14px] flex items-center gap-[6px] rounded-[var(--r-ctl-sm,10px)] t-small font-semibold bg-white/[0.08] backdrop-blur-md border border-white/15 [--sq-stroke:rgba(255,255,255,0.16)] text-[#FAF5F0] hover:bg-white/[0.16] transition-colors cursor-pointer active:scale-95 shrink-0 disabled:opacity-40"
+            className="pointer-events-auto h-[36px] px-[14px] flex items-center gap-[6px] rounded-[var(--r-ctl-sm,10px)] t-small font-semibold bg-white/[0.12] border border-white/15 [--sq-stroke:rgba(255,255,255,0.16)] text-[#FAF5F0] hover:bg-white/[0.2] transition-colors cursor-pointer active:scale-95 shrink-0 disabled:opacity-40"
           >
             <ChevronLeft
               size={15}
@@ -2262,7 +2289,7 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
                   setFlowStepError(null);
                   goToStepImmediate(8);
                 }}
-                className="h-[36px] px-[14px] rounded-[var(--r-ctl-sm,10px)] border border-white/20 [--sq-stroke:rgba(255,255,255,0.2)] bg-white/[0.10] backdrop-blur-md hover:bg-white/[0.18] text-[#FAF5F0] t-small font-semibold inline-flex items-center gap-[var(--btn-sm-gap,6px)] transition-colors cursor-pointer whitespace-nowrap"
+                className="h-[36px] px-[14px] rounded-[var(--r-ctl-sm,10px)] border border-white/20 [--sq-stroke:rgba(255,255,255,0.2)] bg-white/[0.14] hover:bg-white/[0.22] text-[#FAF5F0] t-small font-semibold inline-flex items-center gap-[var(--btn-sm-gap,6px)] transition-colors cursor-pointer whitespace-nowrap"
               >
                 <span>
                   {isAr ? 'تخطي للاختيار' : isFr ? 'Passer cette phase' : 'Skip Discovery'}
@@ -2283,7 +2310,7 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
                 data-sq-border="solid"
                 data-testid="onb-skip-forfait-trial"
                 onClick={() => commitForfaitSelectionAndContinue(true)}
-                className="h-[36px] px-[14px] rounded-[var(--r-ctl-sm,10px)] border border-white/20 [--sq-stroke:rgba(255,255,255,0.2)] bg-white/[0.10] backdrop-blur-md hover:bg-white/[0.18] text-[#FAF5F0] t-small font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer whitespace-nowrap"
+                className="h-[36px] px-[14px] rounded-[var(--r-ctl-sm,10px)] border border-white/20 [--sq-stroke:rgba(255,255,255,0.2)] bg-white/[0.14] hover:bg-white/[0.22] text-[#FAF5F0] t-small font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer whitespace-nowrap"
               >
                 <Sparkles size={14} strokeWidth={2} aria-hidden="true" className="text-[var(--brand-on-dark,#FF8F63)] shrink-0" />
                 <span>
@@ -2480,7 +2507,44 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
       dir="ltr"
       className="onboarding-backdrop onboarding-backdrop--light onb-pure-white-shell selection:bg-[var(--pri)] selection:text-[var(--on-pri)]"
     >
-      {/* Mobile Compact Top Stage (< lg) — seamless #FAF9F7 background */}
+      {/* Persistent whisper-soft warm ambient edge glow behind Column 0 (zero GPU loop) */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 z-0"
+        style={{
+          backgroundImage:
+            'radial-gradient(ellipse 46% 58% at 4% 82%, rgba(244, 81, 30, 0.13) 0%, rgba(255, 160, 118, 0.07) 38%, rgba(250, 249, 247, 0) 76%), radial-gradient(ellipse 34% 38% at 96% 6%, rgba(255, 150, 102, 0.05) 0%, rgba(250, 249, 247, 0) 70%)',
+          opacity: isAuthStage ? 0 : 1,
+          transition: isReducedMotion || isAuthStage
+            ? 'none'
+            : 'opacity 1150ms cubic-bezier(0.22, 1, 0.36, 1) 700ms',
+        }}
+      />
+
+      {/* Shared WebGL Thermal Gradient Backdrop — parts & evaporates smoothly inside the shader into #FAF9F7 */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 z-0"
+        style={{
+          opacity: isThermalPaused ? 0 : 1,
+          transition: isReducedMotion || isAuthStage
+            ? 'none'
+            : 'opacity 420ms ease-out',
+        }}
+      >
+        <ThermalGradientCanvas
+          stageMode="auth"
+          variant="light"
+          dir="ltr"
+          exiting={!isAuthStage}
+          paused={isThermalPaused}
+          onExitComplete={() => {
+            if (!isAuthStage) setIsThermalPaused(true);
+          }}
+        />
+      </div>
+
+      {/* Mobile Compact Top Stage (< lg) — transparent over live thermal gradient, then seamless #FAF9F7 */}
       <OnboardingColumnStage
         stepIndex={columnStep}
         maxStep={Math.max(MAX_ONBOARDING_STEP, columnStep + 1)}
@@ -2489,6 +2553,7 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
         pulseKey={ballPulseKey}
         isLaunching={isLaunchingToDashboard}
         compact
+        transparentBackdrop
         className="lg:hidden w-full h-[184px] shrink-0"
       />
 
@@ -2501,6 +2566,7 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
         pulseKey={ballPulseKey}
         isLaunching={isLaunchingToDashboard}
         fullscreen
+        transparentBackdrop
         className="hidden lg:block"
       />
 
@@ -2510,11 +2576,26 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
         className="hidden lg:block w-[clamp(340px,36vw,500px)] h-full shrink-0 pointer-events-none"
       />
 
-      {/* Right Onboarding Steps Canvas (transparent on desktop so incoming column never clips) */}
+      {/* True Viewport-Center Atrium Logo on Onboarding Steps (!isAuthStage) */}
+      {!isAuthStage && (
+        <div
+          aria-hidden="false"
+          className="pointer-events-none fixed top-[clamp(18px,2.8dvh,30px)] left-1/2 -translate-x-1/2 z-30 hidden lg:flex items-center justify-center"
+        >
+          <OnboardingBrandLockup
+            variant="horizontal"
+            height={isCompactHeight ? 30 : 36}
+            stepKey={currentStep}
+            isReducedMotion={isReducedMotion}
+          />
+        </div>
+      )}
+
+      {/* Right Onboarding Steps Canvas (transparent so live thermal gradient & incoming column never clip) */}
       <div
         dir={isAr ? 'rtl' : 'ltr'}
         onClick={handleRightCanvasClick}
-        className="relative z-10 flex-1 min-w-0 min-h-0 h-full flex flex-col bg-[#FAF9F7] lg:bg-transparent"
+        className="relative z-10 flex-1 min-w-0 min-h-0 h-full flex flex-col bg-transparent"
       >
         <main
           ref={mainScrollRef}
@@ -2591,7 +2672,7 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
                       data-sq="card"
                       data-sq-border="solid"
                       style={{ '--cascade-idx': 4, '--cascade-step': '46ms' } as React.CSSProperties}
-                      className="onb-cascade-item p-[clamp(14px,2.2vh,20px)] rounded-[var(--r-card,18px)] bg-white/[0.05] [--sq-stroke:rgba(255,255,255,0.12)] backdrop-blur-md flex items-center gap-[var(--s4,16px)]"
+                      className="onb-cascade-item p-[clamp(14px,2.2vh,20px)] rounded-[var(--r-card,18px)] bg-white/[0.06] [--sq-stroke:rgba(255,255,255,0.12)] flex items-center gap-[var(--s4,16px)]"
                     >
                       <div
                         data-sq="tile"
@@ -3038,7 +3119,11 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
               transition={
                 isReducedMotion
                   ? { duration: 0.1 }
-                  : { duration: 0.34, ease: [0.22, 1, 0.36, 1] }
+                  : {
+                      duration: 0.36,
+                      delay: justExitedAuth ? 0.18 : 0,
+                      ease: [0.22, 1, 0.36, 1],
+                    }
               }
               style={
                 {
@@ -3050,13 +3135,13 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
               }
               className={`mx-auto w-full ${flowMaxWidthClass} ${
                 currentStep === 6 ? 'h-full min-h-0' : 'min-h-full'
-              } flex-1 flex flex-col justify-start py-[clamp(4px,1.2dvh,12px)]`}
+              } flex-1 flex flex-col justify-start py-[clamp(4px,1.2dvh,12px)] lg:pt-[clamp(140px,33dvh,300px)]`}
               onTouchStart={handleTouchStart}
               onTouchEnd={handleTouchEnd}
             >
-              {/* Zone 1 + Zone 2: Centered Brand Mark & Question Header */}
+              {/* Zone 1 + Zone 2: Mobile Brand Mark & Question Header (Desktop logo is fixed true-center of viewport) */}
               <div className="flex flex-col items-center gap-[clamp(10px,1.7dvh,18px)] shrink-0 w-full">
-                <div className="flex flex-col items-center gap-[var(--s2,8px)] w-full max-w-[780px]">
+                <div className="flex lg:hidden flex-col items-center gap-[var(--s2,8px)] w-full max-w-[780px]">
                   <div className="flex items-center justify-center">
                     <OnboardingBrandLockup
                       variant="horizontal"
@@ -3069,8 +3154,8 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
                 {renderQuestionHeader(true, false, false)}
               </div>
 
-              {/* Zone 3: Centered Active Step Body (cards & text drive their own full-contrast cascade) */}
-              <div className={`w-full flex-1 min-h-0 flex flex-col ${currentStep === 6 || currentStep === 8 || currentStep === 10 || currentStep === 11 ? 'justify-start' : 'justify-center'} mt-[clamp(10px,1.8dvh,20px)]`}>
+              {/* Zone 3: Active Step Body anchored consistently right beneath the ball-aligned header */}
+              <div className="w-full flex-1 min-h-0 flex flex-col justify-start mt-[clamp(16px,2.4dvh,28px)]">
                 <div
                   key={isPasswordStage ? 'step-password' : isLanguageStage ? 'step-language' : currentStep}
                   className={`w-full ${currentStep === 6 ? 'h-full flex-1 min-h-0 flex flex-col' : ''}`}
@@ -3088,6 +3173,7 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
                       <OnboardingPasswordStep
                         language={language}
                         email={email}
+                        showSecurityHint={false}
                         onSuccess={() => {
                           setOauthNeedsPasswordSetup(false);
                           setShowPasswordStep(false);
@@ -3181,7 +3267,7 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
                         style={{ '--cascade-idx': idx + 3, '--cascade-step': '48ms' } as React.CSSProperties}
                         className={`onb-cascade-item flex flex-col text-start p-[var(--ob-card-pad)] rounded-[var(--r-card,16px)] transition-[background-color,border-color,color,transform] duration-200 ease-out cursor-pointer relative group hover:scale-[1.015] active:scale-[0.99] justify-between gap-[clamp(4px,0.8dvh,8px)] min-w-0 ${
                           isSelected
-                            ? 'bg-[var(--brand-on-dark)]/10 [--sq-stroke:rgba(255,255,255,0.2)]'
+                            ? 'bg-[var(--ob-inner-selected-bg)] [--sq-stroke:var(--ob-inner-selected-border)]'
                             : 'bg-white/[0.04] [--sq-stroke:rgba(255,255,255,0.08)] hover:[--sq-stroke:rgba(255,255,255,0.2)] hover:bg-white/[0.07]'
                         }`}
                       >
@@ -3190,28 +3276,23 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
                             data-sq="ctl-sm"
                             data-sq-border="none"
                             className={`w-[clamp(26px,3.6dvh,32px)] h-[clamp(26px,3.6dvh,32px)] rounded-[var(--r-ctl-sm,10px)] flex items-center justify-center transition-colors ${
-                              isSelected ? 'bg-[var(--brand-on-dark)]/15 text-[var(--brand-on-dark)]' : 'bg-white/5 text-[#F0DACF] group-hover:text-white'
+                              isSelected ? 'bg-[var(--ob-inner-selected-bg-strong)] text-[var(--ob-text-heading)]' : 'bg-white/5 text-[#F0DACF] group-hover:text-white'
                             }`}
                           >
                             <Icon size={16} strokeWidth={2} aria-hidden="true" />
                           </div>
                           <div
                             className={`w-[20px] h-[20px] rounded-[6px] flex items-center justify-center transition-colors ${
-                              isSelected ? 'bg-[var(--pri)] text-[var(--on-pri)] shadow-[0_2px_6px_-1px_rgba(201,65,20,0.4)]' : 'border border-[rgba(20,17,15,0.2)] bg-white/80 group-hover:border-[rgba(201,65,20,0.5)]'
+                              isSelected ? 'bg-[var(--ob-text-heading)] text-[var(--ob-inner-bg)]' : 'border border-[rgba(20,17,15,0.2)] bg-white/80 group-hover:border-[rgba(20,17,15,0.38)]'
                             }`}
                           >
                             {isSelected && <Check size={12} strokeWidth={2.8} aria-hidden="true" />}
                           </div>
                         </div>
                         <div className="flex flex-col gap-[2px]">
-                          <span className={`t-label font-semibold transition-colors ${
-                            isSelected ? 'text-[var(--brand-on-dark,#FF8F63)]' : 'text-[#FFF5EE]'
-                          }`}>
+                          <span className="t-label font-semibold transition-colors text-[#FFF5EE]">
                             {item.title}
                           </span>
-                          {!isTightHeight && (
-                            <span className="t-cap text-[var(--text-dark-2,#A99E92)] line-clamp-2">{item.desc}</span>
-                          )}
                         </div>
                       </button>
                     );
@@ -3282,7 +3363,7 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
                           style={{ '--cascade-idx': idx + 3, '--cascade-step': '52ms' } as React.CSSProperties}
                           className={`onb-cascade-item p-[var(--ob-card-pad)] rounded-[var(--r-card,16px)] transition-[background-color,border-color,color,transform] duration-200 ease-out flex flex-col justify-between gap-[clamp(4px,0.8dvh,8px)] cursor-pointer group hover:scale-[1.015] active:scale-[0.99] min-w-0 ${
                             isSelected
-                              ? 'bg-[color-mix(in_srgb,var(--brand-on-dark,var(--logo))_8%,transparent)] [--sq-stroke:rgba(255,255,255,0.2)]'
+                              ? 'bg-[var(--ob-inner-selected-bg)] [--sq-stroke:var(--ob-inner-selected-border)]'
                               : 'bg-white/[0.04] [--sq-stroke:rgba(255,255,255,0.08)] hover:[--sq-stroke:rgba(255,255,255,0.2)] hover:bg-white/[0.07]'
                           }`}
                         >
@@ -3292,7 +3373,7 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
                                 data-sq="ctl-sm"
                                 data-sq-border="none"
                                 className={`w-[clamp(26px,3.6dvh,32px)] h-[clamp(26px,3.6dvh,32px)] rounded-[var(--r-ctl-sm,10px)] flex items-center justify-center transition-colors ${
-                                  isSelected ? 'bg-[color-mix(in_srgb,var(--brand-on-dark,var(--logo))_18%,transparent)] text-[var(--brand-on-dark,#FF8F63)]' : 'bg-white/5 text-[#F0DACF] group-hover:text-white'
+                                  isSelected ? 'bg-[var(--ob-inner-selected-bg-strong)] text-[var(--ob-text-heading)]' : 'bg-white/5 text-[#F0DACF] group-hover:text-white'
                                 }`}
                               >
                                 <Icon size={20} strokeWidth={1.8} aria-hidden="true" />
@@ -3301,16 +3382,9 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
                                 {goal.badge}
                               </span>
                             </div>
-                            <h3 className={`t-label font-semibold transition-colors ${
-                              isSelected ? 'text-[var(--brand-on-dark,#FF8F63)]' : 'text-[#FFF5EE]'
-                            }`}>
+                            <h3 className="t-label font-semibold transition-colors text-[#FFF5EE]">
                               {goal.title}
                             </h3>
-                            {!isTightHeight && (
-                              <p className={`t-cap text-[var(--text-dark-2,#A99E92)] ${isCompactHeight ? 'line-clamp-1' : 'line-clamp-2'}`}>
-                                {goal.summary}
-                              </p>
-                            )}
                           </div>
 
                           <div className="flex items-center gap-[var(--s2,8px)]">
@@ -3340,18 +3414,6 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
                       );
                     })}
                   </div>
-                  {!isTightHeight && (
-                    <p
-                      style={{ '--cascade-idx': 7, '--cascade-step': '52ms' } as React.CSSProperties}
-                      className="onb-cascade-item onb-cascade-text text-center t-cap text-[var(--text-dark-2,#A99E92)]"
-                    >
-                      {isAr
-                        ? '💡 انقر على البطاقة للمتابعة الفورية، أو اضغط "عرض المخطط التنفيذي" لمعاينة الآليات والأدوات المدمجة'
-                        : isFr
-                        ? '💡 Cliquez sur une carte pour continuer, ou sur « Voir le schéma directeur » pour inspecter les outils réels'
-                        : '💡 Click any card to proceed, or click "Inspect Blueprint" to examine real platform tools and mechanisms'}
-                    </p>
-                  )}
                 </div>
               )}
 
@@ -3410,7 +3472,7 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
                         style={{ '--cascade-idx': idx + 3, '--cascade-step': '48ms' } as React.CSSProperties}
                         className={`onb-cascade-item flex flex-col text-start p-[var(--ob-card-pad)] rounded-[var(--r-card,16px)] transition-[background-color,border-color,color,transform] duration-200 ease-out cursor-pointer relative group hover:scale-[1.015] active:scale-[0.99] gap-[clamp(4px,0.8dvh,8px)] min-w-0 ${
                           isSelected
-                            ? 'bg-[color-mix(in_srgb,var(--brand-on-dark,var(--logo))_8%,transparent)] [--sq-stroke:rgba(255,255,255,0.2)]'
+                            ? 'bg-[var(--ob-inner-selected-bg)] [--sq-stroke:var(--ob-inner-selected-border)]'
                             : 'bg-white/[0.04] [--sq-stroke:rgba(255,255,255,0.08)] hover:[--sq-stroke:rgba(255,255,255,0.2)] hover:bg-white/[0.07]'
                         }`}
                       >
@@ -3419,28 +3481,23 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
                             data-sq="ctl-sm"
                             data-sq-border="none"
                             className={`w-[clamp(26px,3.6dvh,32px)] h-[clamp(26px,3.6dvh,32px)] rounded-[var(--r-ctl-sm,10px)] flex items-center justify-center transition-colors ${
-                              isSelected ? 'bg-[color-mix(in_srgb,var(--brand-on-dark,var(--logo))_18%,transparent)] text-[var(--brand-on-dark,#FF8F63)]' : 'bg-white/5 text-[#F0DACF] group-hover:text-white'
+                              isSelected ? 'bg-[var(--ob-inner-selected-bg-strong)] text-[var(--ob-text-heading)]' : 'bg-white/5 text-[#F0DACF] group-hover:text-white'
                             }`}
                           >
                             <Icon size={16} strokeWidth={2} aria-hidden="true" />
                           </div>
                           <div
                             className={`w-[20px] h-[20px] rounded-[6px] flex items-center justify-center transition-colors ${
-                              isSelected ? 'bg-[var(--pri)] text-[var(--on-pri)] shadow-[0_2px_6px_-1px_rgba(201,65,20,0.4)]' : 'border border-[rgba(20,17,15,0.2)] bg-white/80 group-hover:border-[rgba(201,65,20,0.5)]'
+                              isSelected ? 'bg-[var(--ob-text-heading)] text-[var(--ob-inner-bg)]' : 'border border-[rgba(20,17,15,0.2)] bg-white/80 group-hover:border-[rgba(20,17,15,0.38)]'
                             }`}
                           >
                             {isSelected && <Check size={12} strokeWidth={2.8} aria-hidden="true" />}
                           </div>
                         </div>
                         <div className="flex flex-col gap-[2px]">
-                          <span className={`t-label font-semibold transition-colors ${
-                            isSelected ? 'text-[var(--brand-on-dark,#FF8F63)]' : 'text-[#FFF5EE]'
-                          }`}>
+                          <span className="t-label font-semibold transition-colors text-[#FFF5EE]">
                             {item.title}
                           </span>
-                          {!isTightHeight && (
-                            <span className="t-cap text-[var(--text-dark-2,#A99E92)] line-clamp-2">{item.desc}</span>
-                          )}
                         </div>
                       </button>
                     );
@@ -3508,7 +3565,7 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
                             style={{ '--cascade-idx': idx + 3, '--cascade-step': '52ms' } as React.CSSProperties}
                             className={`onb-cascade-item flex flex-col text-start p-[var(--ob-card-pad)] rounded-[var(--r-card,16px)] transition-[background-color,border-color,color,transform] duration-200 ease-out cursor-pointer relative group hover:scale-[1.015] active:scale-[0.99] gap-[clamp(4px,0.8dvh,8px)] min-w-0 ${
                               isSelected
-                                ? 'bg-[color-mix(in_srgb,var(--brand-on-dark,var(--logo))_8%,transparent)] [--sq-stroke:rgba(255,255,255,0.2)]'
+                                ? 'bg-[var(--ob-inner-selected-bg)] [--sq-stroke:var(--ob-inner-selected-border)]'
                                 : 'bg-white/[0.04] [--sq-stroke:rgba(255,255,255,0.08)] hover:[--sq-stroke:rgba(255,255,255,0.2)] hover:bg-white/[0.07]'
                             }`}
                           >
@@ -3517,7 +3574,7 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
                                 data-sq="ctl-sm"
                                 data-sq-border="none"
                                 className={`w-[clamp(26px,3.6dvh,32px)] h-[clamp(26px,3.6dvh,32px)] rounded-[var(--r-ctl-sm,10px)] flex items-center justify-center transition-colors ${
-                                  isSelected ? 'bg-[color-mix(in_srgb,var(--brand-on-dark,var(--logo))_18%,transparent)] text-[var(--brand-on-dark,#FF8F63)]' : 'bg-white/5 text-[#F0DACF] group-hover:text-white'
+                                  isSelected ? 'bg-[var(--ob-inner-selected-bg-strong)] text-[var(--ob-text-heading)]' : 'bg-white/5 text-[#F0DACF] group-hover:text-white'
                                 }`}
                               >
                                 <Icon size={16} strokeWidth={2} aria-hidden="true" />
@@ -3525,7 +3582,7 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
                               <span
                                 className={`t-cap font-semibold tabular-nums transition-colors ${
                                   isSelected
-                                    ? 'text-[var(--brand-on-dark,#FF8F63)]'
+                                    ? 'text-[var(--ob-text-heading)]'
                                     : 'text-[var(--text-dark-2,#A99E92)]'
                                 }`}
                               >
@@ -3533,14 +3590,9 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
                               </span>
                             </div>
                             <div className="flex flex-col gap-[2px]">
-                              <span className={`t-label font-semibold transition-colors ${
-                                isSelected ? 'text-[var(--brand-on-dark,#FF8F63)]' : 'text-[#FFF5EE]'
-                              }`}>
+                              <span className="t-label font-semibold transition-colors text-[#FFF5EE]">
                                 {item.title}
                               </span>
-                              {!isTightHeight && (
-                                <span className="t-cap text-[var(--text-dark-2,#A99E92)] line-clamp-2">{item.desc}</span>
-                              )}
                             </div>
                           </button>
                         );
@@ -3610,7 +3662,7 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
                         style={{ '--cascade-idx': idx + 3, '--cascade-step': '52ms' } as React.CSSProperties}
                         className={`onb-cascade-item flex flex-col text-start p-[var(--ob-card-pad)] rounded-[var(--r-card,16px)] transition-[background-color,border-color,color,transform] duration-200 ease-out cursor-pointer relative group hover:scale-[1.015] active:scale-[0.99] gap-[clamp(4px,0.8dvh,8px)] min-w-0 ${
                           isSelected
-                            ? 'bg-[color-mix(in_srgb,var(--brand-on-dark,var(--logo))_8%,transparent)] [--sq-stroke:rgba(255,255,255,0.2)]'
+                            ? 'bg-[var(--ob-inner-selected-bg)] [--sq-stroke:var(--ob-inner-selected-border)]'
                             : 'bg-white/[0.04] [--sq-stroke:rgba(255,255,255,0.08)] hover:[--sq-stroke:rgba(255,255,255,0.2)] hover:bg-white/[0.07]'
                         }`}
                       >
@@ -3619,28 +3671,23 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
                             data-sq="ctl-sm"
                             data-sq-border="none"
                             className={`w-[clamp(26px,3.6dvh,32px)] h-[clamp(26px,3.6dvh,32px)] rounded-[var(--r-ctl-sm,10px)] flex items-center justify-center transition-colors ${
-                              isSelected ? 'bg-[color-mix(in_srgb,var(--brand-on-dark,var(--logo))_18%,transparent)] text-[var(--brand-on-dark,#FF8F63)]' : 'bg-white/5 text-[#F0DACF] group-hover:text-white'
+                              isSelected ? 'bg-[var(--ob-inner-selected-bg-strong)] text-[var(--ob-text-heading)]' : 'bg-white/5 text-[#F0DACF] group-hover:text-white'
                             }`}
                           >
                             <Icon size={16} strokeWidth={2} aria-hidden="true" />
                           </div>
                           <div
                             className={`w-[20px] h-[20px] rounded-[6px] flex items-center justify-center transition-colors ${
-                              isSelected ? 'bg-[var(--pri)] text-[var(--on-pri)] shadow-[0_2px_6px_-1px_rgba(201,65,20,0.4)]' : 'border border-[rgba(20,17,15,0.2)] bg-white/80 group-hover:border-[rgba(201,65,20,0.5)]'
+                              isSelected ? 'bg-[var(--ob-text-heading)] text-[var(--ob-inner-bg)]' : 'border border-[rgba(20,17,15,0.2)] bg-white/80 group-hover:border-[rgba(20,17,15,0.38)]'
                             }`}
                           >
                             {isSelected && <Check size={12} strokeWidth={2.8} aria-hidden="true" />}
                           </div>
                         </div>
                         <div className="flex flex-col gap-[2px]">
-                          <span className={`t-label font-semibold transition-colors ${
-                            isSelected ? 'text-[var(--brand-on-dark,#FF8F63)]' : 'text-[#FFF5EE]'
-                          }`}>
+                          <span className="t-label font-semibold transition-colors text-[#FFF5EE]">
                             {item.title}
                           </span>
-                          {!isTightHeight && (
-                            <span className="t-cap text-[var(--text-dark-2,#A99E92)] line-clamp-2">{item.desc}</span>
-                          )}
                         </div>
                       </button>
                     );
@@ -3784,32 +3831,29 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
                               style={idx < 21 ? ({ '--cascade-idx': idx + 5, '--cascade-step': '24ms' } as React.CSSProperties) : undefined}
                               className={`${idx < 21 ? 'onb-cascade-item ' : ''}flex items-center justify-between gap-[var(--s2,8px)] p-[var(--s2,8px)] rounded-[12px] border text-start transition-[background-color,border-color,transform] duration-150 ease-out cursor-pointer group hover:scale-[1.015] active:scale-[0.98] min-h-[44px] [content-visibility:auto] [contain-intrinsic-size:auto_58px] ${
                                 isSelected
-                                  ? 'bg-[var(--brand-on-dark)]/12 border-[var(--pri)]'
+                                  ? 'bg-[var(--ob-inner-selected-bg)] border-[var(--ob-inner-selected-border)]'
                                   : comingSoon
                                   ? 'bg-white/[0.025] border-amber-500/25 opacity-85 hover:bg-amber-500/[0.08]'
                                   : 'bg-white/[0.04] border-white/[0.08] hover:border-white/25 hover:bg-white/[0.07]'
                               }`}
                             >
                               <div className="flex flex-col gap-[var(--name-sub-gap,2px)] min-w-0">
-                                <span className={`t-small font-semibold truncate transition-colors ${
-                                  isSelected ? 'text-[var(--brand-on-dark)]' : 'text-white/95'
-                                }`}>
+                                <span className="t-small font-semibold truncate transition-colors text-white/95">
                                   {title}
                                 </span>
-                                <span className="t-cap text-[var(--text-dark-2)] truncate">
-                                  {badgeText}
-                                  {comingSoon && (
-                                    <span className="text-amber-300/95 font-medium"> · {comingSoonLabel}</span>
-                                  )}
-                                </span>
+                                {comingSoon && (
+                                  <span className="t-cap text-amber-300/95 font-medium truncate">
+                                    {comingSoonLabel}
+                                  </span>
+                                )}
                               </div>
                               <div
                                 className={`w-[20px] h-[20px] rounded-[6px] flex items-center justify-center shrink-0 transition-colors ${
                                   isSelected
-                                    ? 'bg-[var(--pri)] text-[var(--on-pri)] shadow-[0_2px_6px_-1px_rgba(201,65,20,0.4)]'
+                                    ? 'bg-[var(--ob-text-heading)] text-[var(--ob-inner-bg)]'
                                     : comingSoon
                                     ? 'bg-amber-500/20 text-amber-300'
-                                    : 'border border-[rgba(20,17,15,0.2)] bg-white/80 group-hover:border-[rgba(201,65,20,0.5)]'
+                                    : 'border border-[rgba(20,17,15,0.2)] bg-white/80 group-hover:border-[rgba(20,17,15,0.38)]'
                                 }`}
                               >
                                 {isSelected && <Check size={12} strokeWidth={2.8} aria-hidden="true" />}
@@ -3882,7 +3926,7 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
                           style={{ '--cascade-idx': idx + 3, '--cascade-step': '36ms' } as React.CSSProperties}
                           className={`onb-cascade-item flex items-center gap-[var(--s3,12px)] p-[var(--ob-card-pad)] rounded-[var(--r-ctl,12px)] t-label transition-[background-color,border-color,color,transform] duration-200 ease-out cursor-pointer hover:scale-[1.015] active:scale-[0.99] min-w-0 ${
                             isSelected
-                              ? 'bg-[color-mix(in_srgb,var(--brand-on-dark,var(--logo))_12%,transparent)] [--sq-stroke:rgba(255,255,255,0.2)] text-[var(--brand-on-dark,#FF8F63)]'
+                              ? 'bg-[var(--ob-inner-selected-bg)] [--sq-stroke:var(--ob-inner-selected-border)] text-[#FAF5F0]'
                               : 'bg-white/[0.04] [--sq-stroke:rgba(255,255,255,0.08)] text-[#F0DACF] hover:[--sq-stroke:rgba(255,255,255,0.2)] hover:text-white'
                           }`}
                         >
@@ -3891,7 +3935,7 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
                             data-sq-border="none"
                             className={`w-[var(--btn-sm-h,32px)] h-[var(--btn-sm-h,32px)] rounded-[var(--r-ctl-sm,10px)] flex items-center justify-center shrink-0 transition-colors ${
                               isSelected
-                                ? 'bg-[color-mix(in_srgb,var(--brand-on-dark,var(--logo))_18%,transparent)] text-[var(--brand-on-dark,#FF8F63)]'
+                                ? 'bg-[var(--ob-inner-selected-bg-strong)] text-[var(--ob-text-heading)]'
                                 : 'bg-white/[0.06] text-[#F0DACF]'
                             }`}
                           >
@@ -3944,7 +3988,7 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
                         style={{ '--cascade-idx': idx + 3, '--cascade-step': '28ms' } as React.CSSProperties}
                         className={`onb-cascade-item flex flex-col justify-between gap-[var(--s3,12px)] p-[var(--s4,16px)] rounded-[var(--r-card,16px)] text-start cursor-pointer group min-w-0 min-h-[116px] ${
                           isSelected
-                            ? 'bg-[color-mix(in_srgb,var(--brand-on-dark,var(--logo))_12%,transparent)] [--sq-stroke:var(--pri)]'
+                            ? 'bg-[var(--ob-inner-selected-bg)] [--sq-stroke:var(--ob-inner-selected-border)]'
                             : 'bg-white/[0.04] [--sq-stroke:rgba(255,255,255,0.1)] hover:[--sq-stroke:rgba(255,255,255,0.24)] hover:bg-white/[0.065]'
                         }`}
                       >
@@ -3952,8 +3996,8 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
                           <div
                             className={`w-[42px] h-[42px] rounded-[12px] flex items-center justify-center shrink-0 border transition-colors ${
                               isSelected
-                                ? 'bg-[rgba(201,65,20,0.12)] border-[rgba(201,65,20,0.26)] text-[var(--pri)]'
-                                : 'bg-[rgba(15,13,11,0.04)] border-[rgba(15,13,11,0.08)] text-[var(--ob-text-heading,#0F0D0B)] group-hover:bg-[rgba(201,65,20,0.08)] group-hover:border-[rgba(201,65,20,0.20)] group-hover:text-[var(--pri)]'
+                                ? 'bg-[rgba(15,13,11,0.08)] border-[rgba(15,13,11,0.20)] text-[var(--ob-text-heading,#0F0D0B)]'
+                                : 'bg-[rgba(15,13,11,0.04)] border-[rgba(15,13,11,0.08)] text-[var(--ob-text-heading,#0F0D0B)] group-hover:bg-[rgba(15,13,11,0.07)] group-hover:border-[rgba(15,13,11,0.18)]'
                             }`}
                           >
                             <SimpleIcon size={20} strokeWidth={1.75} aria-hidden={true} />
@@ -3962,7 +4006,7 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
                           {isSelected ? (
                             <span
                               aria-label={isAr ? 'محدد' : isFr ? 'Sélectionné' : 'Selected'}
-                              className="w-[21px] h-[21px] rounded-[6px] bg-gradient-to-b from-[#E35522] to-[#C53A0E] text-white onb-force-white shadow-[0_2px_6px_-1px_rgba(201,65,20,0.42),inset_0_1px_0_rgba(255,255,255,0.34)] flex items-center justify-center shrink-0"
+                              className="w-[21px] h-[21px] rounded-[6px] bg-[var(--ob-text-heading,#0F0D0B)] text-[#FFFFFF] onb-force-white flex items-center justify-center shrink-0"
                             >
                               <Check size={12.5} strokeWidth={2.75} aria-hidden="true" />
                             </span>
@@ -3979,11 +4023,7 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
                           ) : null}
                         </div>
 
-                        <h3
-                          className={`t-label font-semibold leading-snug line-clamp-2 ${
-                            isSelected ? 'text-[var(--ob-accent-fg)]' : 'text-[var(--ob-text-heading)]'
-                          }`}
-                        >
+                        <h3 className="t-label font-semibold leading-snug line-clamp-2 text-[var(--ob-text-heading)]">
                           {sector.title[language] || sector.title.en}
                         </h3>
                       </article>
@@ -4141,15 +4181,15 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
                               style={{ '--cascade-idx': 7 + tierIdx, '--cascade-step': '42ms' } as React.CSSProperties}
                               className={`onb-cascade-item p-[var(--s3,12px)] rounded-[var(--r-card,16px)] text-start flex flex-col gap-[2px] transition-[background-color,border-color,color,transform] duration-200 cursor-pointer hover:scale-[1.01] ${
                                 isSizeActive
-                                  ? 'bg-[color-mix(in_srgb,var(--brand-on-dark,var(--logo))_12%,transparent)] [--sq-stroke:var(--pri)] text-[#FAF5F0]'
+                                  ? 'bg-[var(--ob-inner-selected-bg)] [--sq-stroke:var(--ob-inner-selected-border)] text-[#FAF5F0]'
                                   : 'bg-white/[0.04] [--sq-stroke:rgba(255,255,255,0.1)] text-[var(--ob-text-muted,#CBB6A8)] hover:bg-white/[0.07] hover:text-white'
                               }`}
                             >
                               <div className="flex items-center justify-between gap-1">
-                                <span className={`t-small font-semibold ${isSizeActive ? 'text-[var(--brand-on-dark,#FF8F63)]' : 'text-[#FAF5F0]'}`}>
+                                <span className="t-small font-semibold text-[#FAF5F0]">
                                   {tier.label[langKey]}
                                 </span>
-                                {isSizeActive && <Check size={14} strokeWidth={2.4} aria-hidden="true" className="text-[var(--brand-on-dark,#FF8F63)] shrink-0" />}
+                                {isSizeActive && <Check size={14} strokeWidth={2.4} aria-hidden="true" className="text-[var(--ob-text-heading)] shrink-0" />}
                               </div>
                               <span className="t-cap tabular-nums opacity-85">
                                 {tier.headcountRange[langKey]}
@@ -4357,13 +4397,6 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
                           </span>
                         </button>
                       </div>
-
-                      <p
-                        key={selectedBillingCycle}
-                        className="onb-cascade-text t-cap text-[var(--ob-text-muted,#D9BEB0)]"
-                      >
-                        {anchorSubnote}
-                      </p>
                     </div>
 
                     {/* Optional Inline License Key Bar */}
@@ -4481,7 +4514,7 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
                             style={{ '--cascade-idx': idx + 5, '--cascade-step': '44ms' } as React.CSSProperties}
                             className={`onb-cascade-item flex flex-col justify-between gap-[var(--s3,12px)] p-[var(--s4,16px)] rounded-[var(--r-card,16px)] text-start transition-[background-color,border-color,color,transform] duration-200 cursor-pointer group hover:scale-[1.01] min-w-0 ${
                               isSelected
-                                ? 'bg-[color-mix(in_srgb,var(--brand-on-dark,var(--logo))_12%,transparent)] [--sq-stroke:var(--pri)]'
+                                ? 'bg-[var(--ob-inner-selected-bg)] [--sq-stroke:var(--ob-inner-selected-border)]'
                                 : 'bg-white/[0.04] [--sq-stroke:rgba(255,255,255,0.1)] hover:[--sq-stroke:rgba(255,255,255,0.24)] hover:bg-white/[0.065]'
                             }`}
                           >
@@ -4493,17 +4526,13 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
                                     style={{ backgroundColor: spec.hex }}
                                     aria-hidden="true"
                                   />
-                                  <h3
-                                    className={`t-label font-bold truncate ${
-                                      isSelected ? 'text-[var(--brand-on-dark,#FF8F63)]' : 'text-[#FAF5F0]'
-                                    }`}
-                                  >
+                                  <h3 className="t-label font-bold truncate text-[#FAF5F0]">
                                     {spec.name}
                                   </h3>
                                 </div>
 
                                 {isSelected ? (
-                                  <span className="w-[22px] h-[22px] rounded-full bg-[var(--pri)] text-[var(--on-pri)] flex items-center justify-center shrink-0">
+                                  <span className="w-[22px] h-[22px] rounded-full bg-[var(--ob-text-heading)] text-[var(--ob-inner-bg)] flex items-center justify-center shrink-0">
                                     <Check size={14} strokeWidth={2.4} aria-hidden="true" />
                                   </span>
                                 ) : spec.isRecommended ? (
@@ -4513,10 +4542,6 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
                                   </span>
                                 ) : null}
                               </div>
-
-                              <p className="t-cap text-[var(--text-dark-2,#A99E92)] leading-snug min-h-[34px]">
-                                {spec.audienceTag[langKey]}
-                              </p>
 
                               {/* Price Anchoring Block */}
                               <div className="py-2 border-y border-white/[0.08] min-h-[78px] flex flex-col justify-center tabular-nums">
@@ -4806,13 +4831,6 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
                               ? 'Comparatif complet des capacités & sites web'
                               : 'Complete Quota & Feature Matrix'}
                           </h3>
-                          <p className="t-cap text-[var(--ob-text-muted,#CBB6A8)]">
-                            {isAr
-                              ? `كل باقة تشمل موقعاً إلكترونياً لكل فرع، مع موقع ويب مخصّص لباقة ${TIER_CATALOG_SPECS.scale.name} فقط.`
-                              : isFr
-                              ? `Chaque formule inclut un site web pour chaque succursale ; le site sur mesure est réservé à ${TIER_CATALOG_SPECS.scale.name}.`
-                              : `Every paid plan includes a website for every branch; bespoke custom websites are exclusive to ${TIER_CATALOG_SPECS.scale.name}.`}
-                          </p>
                         </div>
                       </div>
 
@@ -4990,7 +5008,7 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
                       data-sq="card"
                       data-sq-border="solid"
                       style={{ '--cascade-idx': 3, '--cascade-step': '44ms' } as React.CSSProperties}
-                      className="onb-cascade-item w-full p-[clamp(14px,2.2vw,24px)] rounded-[24px] bg-white/[0.05] [--sq-stroke:rgba(255,255,255,0.14)] backdrop-blur-xl flex flex-col items-center gap-[clamp(12px,1.8dvh,18px)] shadow-[0_24px_64px_rgba(0,0,0,0.45)]"
+                      className="onb-cascade-item w-full p-[clamp(14px,2.2vw,24px)] rounded-[24px] bg-white/[0.06] [--sq-stroke:rgba(255,255,255,0.14)] flex flex-col items-center gap-[clamp(12px,1.8dvh,18px)] shadow-[0_24px_64px_rgba(0,0,0,0.45)]"
                     >
                       {/* Live Theme Mode (Dark / Light / Auto) & 12-Palette Selector */}
                       <OnboardingAppearanceStep

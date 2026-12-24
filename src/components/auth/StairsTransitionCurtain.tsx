@@ -1,12 +1,14 @@
 import React from 'react';
 
 export type StairsTransitionPhase = 'single' | 'enter' | 'exit';
+export type StairsTransitionTone = 'light' | 'warm';
 
 export interface StairsTransitionCurtainProps {
   direction: 'forward' | 'reverse';
   columnCount: number;
   isAr: boolean;
   phase?: StairsTransitionPhase;
+  tone?: StairsTransitionTone;
 }
 
 const COLUMN_DURATION_SEC = 1.18;
@@ -45,6 +47,7 @@ export const StairsTransitionCurtain: React.FC<StairsTransitionCurtainProps> = (
   columnCount,
   isAr,
   phase = 'single',
+  tone = 'light',
 }) => {
   if (
     columnCount <= 0 ||
@@ -60,6 +63,7 @@ export const StairsTransitionCurtain: React.FC<StairsTransitionCurtainProps> = (
       aria-hidden="true"
       data-direction={direction}
       data-phase={phase}
+      data-tone={tone}
     >
       {/* Synchronized warm obsidian-mahogany scrim behind columns */}
       <div className="stairs-curtain-scrim" />

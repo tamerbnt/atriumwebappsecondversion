@@ -99,7 +99,7 @@ export const OnboardingAppearanceStep: React.FC<OnboardingAppearanceStepProps> =
                 onClick={(e) => onSelectThemeMode(opt.mode, e)}
                 className={`group w-full px-3.5 py-2.5 rounded-[14px] text-start transition-[background-color,border-color,transform] duration-200 cursor-pointer flex items-center gap-3 ${
                   isSelected
-                    ? 'bg-[var(--ob-accent-tint-bg)] [--sq-stroke:var(--ob-amber)]'
+                    ? 'bg-[var(--ob-inner-selected-bg)] [--sq-stroke:var(--ob-inner-selected-border)]'
                     : 'bg-[var(--ob-inner-bg-subtle)] hover:bg-[var(--ob-inner-bg-hover)] [--sq-stroke:var(--ob-inner-border-soft)] hover:[--sq-stroke:var(--ob-inner-border-hover)]'
                 }`}
               >
@@ -108,7 +108,7 @@ export const OnboardingAppearanceStep: React.FC<OnboardingAppearanceStepProps> =
                   data-sq-border="none"
                   className={`w-9 h-9 rounded-[10px] flex items-center justify-center shrink-0 transition-colors ${
                     isSelected
-                      ? 'bg-[var(--ob-accent-tint-strong)] text-[var(--ob-accent-fg)]'
+                      ? 'bg-[var(--ob-inner-selected-bg-strong)] text-[var(--ob-text-heading)]'
                       : 'bg-[var(--ob-inner-bg-elevated)] text-[var(--ob-text-body)] group-hover:text-[var(--ob-text-heading)]'
                   }`}
                 >
@@ -118,12 +118,9 @@ export const OnboardingAppearanceStep: React.FC<OnboardingAppearanceStepProps> =
                   <span className="t-small font-semibold text-[var(--ob-text-heading)] truncate">
                     {opt.title}
                   </span>
-                  <span className="t-cap text-[var(--ob-text-muted)] truncate">
-                    {opt.desc}
-                  </span>
                 </div>
                 {isSelected && (
-                  <span className="w-5 h-5 rounded-full bg-[var(--ob-amber)] text-[var(--ob-on-accent)] flex items-center justify-center shrink-0">
+                  <span className="w-5 h-5 rounded-full bg-[var(--ob-text-heading)] text-[var(--ob-inner-bg)] flex items-center justify-center shrink-0">
                     <Check size={12} strokeWidth={2.8} aria-hidden="true" />
                   </span>
                 )}
@@ -151,7 +148,6 @@ export const OnboardingAppearanceStep: React.FC<OnboardingAppearanceStepProps> =
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-[var(--s2,8px)]">
           {ONBOARDING_PALETTES.map((pal) => {
             const isSelected = palette === pal.id;
-            const desc = isAr ? pal.descAr : isFr ? pal.descFr : pal.descEn;
 
             return (
               <button
@@ -164,7 +160,7 @@ export const OnboardingAppearanceStep: React.FC<OnboardingAppearanceStepProps> =
                 onClick={(e) => onSelectPalette(pal.id, e)}
                 className={`group w-full p-2.5 rounded-[14px] text-start transition-[background-color,border-color,transform] duration-200 cursor-pointer flex flex-col gap-2 ${
                   isSelected
-                    ? 'bg-[var(--ob-accent-tint-bg)] [--sq-stroke:var(--ob-amber)]'
+                    ? 'bg-[var(--ob-inner-selected-bg)] [--sq-stroke:var(--ob-inner-selected-border)]'
                     : 'bg-[var(--ob-inner-bg-subtle)] hover:bg-[var(--ob-inner-bg-hover)] [--sq-stroke:var(--ob-inner-border-soft)] hover:[--sq-stroke:var(--ob-inner-border-hover)]'
                 }`}
               >
@@ -225,12 +221,9 @@ export const OnboardingAppearanceStep: React.FC<OnboardingAppearanceStepProps> =
                     <span className="t-small font-semibold text-[var(--ob-text-heading)] truncate leading-tight">
                       {pal.name}
                     </span>
-                    <span className="text-[11px] text-[var(--ob-text-muted)] truncate leading-tight">
-                      {desc}
-                    </span>
                   </div>
                   {isSelected && (
-                    <span className="w-[18px] h-[18px] rounded-full bg-[var(--ob-amber)] text-[var(--ob-on-accent)] flex items-center justify-center shrink-0">
+                    <span className="w-[18px] h-[18px] rounded-full bg-[var(--ob-text-heading)] text-[var(--ob-inner-bg)] flex items-center justify-center shrink-0">
                       <Check size={11} strokeWidth={2.8} aria-hidden="true" />
                     </span>
                   )}

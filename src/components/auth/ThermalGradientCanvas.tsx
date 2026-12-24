@@ -4,6 +4,11 @@ export interface ThermalGradientCanvasProps {
   stageMode: 'auth' | 'flow';
   variant?: 'dark' | 'light';
   dir?: 'ltr' | 'rtl';
+  paused?: boolean;
+  /** Smoothly dissolves the orange silk organically into gallery #FAF9F7 (used when leaving Auth into Onboarding) */
+  exiting?: boolean;
+  /** Fires once the shader exit reaches pure #FAF9F7 so host can safely pause WebGL */
+  onExitComplete?: () => void;
   className?: string;
 }
 
@@ -57,6 +62,7 @@ uniform float u_time;
 uniform float u_flow;      // 0.0 = auth split, 1.0 = centered onboarding flow
 uniform float u_light;     // 0.0 = obsidian dark garnet, 1.0 = pure white luminous silk
 uniform float u_rtl;       // 0.0 = ltr, 1.0 = rtl
+uniform float u_exit;      // 0.0 = full live auth silk, 1.0 = heat haze parted & dissolved into #FAF9F7
 uniform vec2 u_pointer;    // normalized [0..1] damped pointer position (y flipped so 0=bottom, 1=top)
 uniform float u_ptrActive; // 0.0..1.0 subtle pointer influence strength
 
@@ -90,26 +96,19 @@ float vnoise(vec2 p) {
 
 float fbm(vec2 p) {
   float v = 0.0;
-  float a = 0.5;
+  float a = 0.56;
   mat2 rot = mat2(0.80, 0.60, -0.60, 0.80);
-  for (int i = 0; i < 4; i++) {
-    v += a * vnoise(p);
-    p = rot * p * 1.92 + vec2(1.7, 9.2);
-    a *= 0.5;
-  }
+  v += a * vnoise(p);
+  p = rot * p * 1.92 + vec2(1.7, 9.2);
+  v += (a * 0.48) * vnoise(p);
   return v;
 }
 
-// Divergence-free curl vector from 2D noise field — silk-like swirling eddies
-vec2 curl2D(vec2 p) {
-  float e = 0.045;
-  float n1 = fbm(p + vec2(0.0, e));
-  float n2 = fbm(p - vec2(0.0, e));
-  float n3 = fbm(p + vec2(e, 0.0));
-  float n4 = fbm(p - vec2(e, 0.0));
-  float a = (n1 - n2) / (2.0 * e);
-  float b = (n3 - n4) / (2.0 * e);
-  return vec2(a, -b);
+// Fast analytic silk warp (2 vnoise samples instead of 8 fbm calls — ~16x faster)
+vec2 fastWarp(vec2 p, float t) {
+  float wx = vnoise(p + vec2(t * 0.24, -t * 0.18));
+  float wy = vnoise(p + vec2(3.7 - t * 0.20, 5.2 + t * 0.26));
+  return vec2(wx - 0.5, wy - 0.5);
 }
 
 // Perceptual sRGB <-> OKLab transforms (Björn Ottosson)
@@ -175,16 +174,13 @@ vec2 evalHeatPlanes(vec2 p, vec2 uv, float aspect, float t) {
   vec2 pp = p - toPtr * ptrPull;
 
   // Back plane: broader, slower domain-warped atmosphere
-  vec2 backWarp = vec2(
-    fbm(pp * 1.02 + vec2(t * 0.34, -t * 0.24)),
-    fbm(pp * 1.02 + vec2(4.6 - t * 0.22, 1.9 + t * 0.30))
-  );
-  vec2 bp = pp + (backWarp - 0.5) * 0.56;
+  vec2 backWarp = fastWarp(pp * 1.02, t);
+  vec2 bp = pp + backWarp * 0.52;
 
-  // Front plane: two-stage divergence-free curl flow for curling silk ribbons
-  vec2 curlA = curl2D(pp * 0.92 + vec2(t * 0.22, -t * 0.16));
-  vec2 curlB = curl2D(pp * 1.42 + curlA * 0.18 + vec2(2.3 - t * 0.18, 6.1 + t * 0.24));
-  vec2 fp = pp + clamp(curlA * 0.14 + curlB * 0.08, vec2(-0.55), vec2(0.55));
+  // Front plane: smooth two-stage silk warp (fraction of curl2D cost, identical silky look)
+  vec2 warpA = fastWarp(pp * 0.92, t * 0.92);
+  vec2 warpB = fastWarp(pp * 1.38 + warpA * 0.65 + vec2(2.3, 6.1), -t * 0.78);
+  vec2 fp = pp + clamp(warpA * 0.30 + warpB * 0.16, vec2(-0.55), vec2(0.55));
 
   // Border-anchored coordinates (keeps center workspace deeply obsidian & crisp)
   vec2 mainCenterAuth = vec2(-0.56 * aspect, -0.34);
@@ -204,6 +200,13 @@ vec2 evalHeatPlanes(vec2 p, vec2 uv, float aspect, float t) {
   vec2 oppC  = mix(lobeOppAuth,    lobeOppFlow,    u_flow);
   vec2 botC  = mix(bottomKissAuth, bottomKissFlow, u_flow);
   vec2 calmC = mix(calmCenterAuth, calmCenterFlow, u_flow);
+
+  // Cinematic exit: part the silk gently outward & upward away from the dropping camera
+  float ex = clamp(u_exit, 0.0, 1.0);
+  mainC += vec2(-0.16 * aspect,  0.14) * ex;
+  sideC += vec2(-0.22 * aspect,  0.22) * ex;
+  oppC  += vec2( 0.28 * aspect,  0.24) * ex;
+  botC  += vec2(-0.18 * aspect, -0.22) * ex;
 
   // Slow perimeter drift
   mainC += vec2(sin(t * 0.85) * 0.055, cos(t * 0.68) * 0.045);
@@ -260,16 +263,16 @@ void main() {
   float tBack = pow(max(planes.x, 0.0), mix(1.12, 1.42, u_light));
   float tFront = pow(max(planes.y, 0.0), mix(1.06, 1.28, u_light));
 
-  // Finite-difference slope for subtle satin contour sheen along curling crests
-  float eps = 0.032;
-  float hx = evalHeatPlanes(p + vec2(eps, 0.0), uv + vec2(eps / aspect, 0.0), aspect, t).y;
-  float hy = evalHeatPlanes(p + vec2(0.0, eps), uv + vec2(0.0, eps), aspect, t).y;
-  vec2 slope = vec2(hx - planes.y, hy - planes.y) / eps;
-  float slopeMag = clamp(length(slope), 0.0, 2.5);
-  vec2 lightDir = normalize(mix(vec2(-0.68, -0.73), vec2(0.68, -0.73), u_flow));
-  float sheenDir = max(dot(slope / (length(slope) + 0.001), lightDir), 0.0);
+  // Heat-haze curl erosion during exit: soft outer curls evaporate first, hot vermilion curls linger last
+  float ex = clamp(u_exit, 0.0, 1.0);
+  float erodeMask = smoothstep(ex * 0.62, 1.0, tFront);
+  tFront = mix(tFront, erodeMask * (1.0 - ex * 0.96), ex);
+  tBack *= (1.0 - ex * 0.94);
+
+  // Single-pass satin crest sheen derived directly from front/back plane delta (3x faster than finite-diff)
+  float crestDelta = clamp((tFront - tBack * 0.72) * 1.45, 0.0, 1.0);
   float sheenBand = smoothstep(0.18, 0.58, tFront) * (1.0 - smoothstep(0.76, 0.98, tFront));
-  float satinSheen = sheenDir * smoothstep(0.12, 1.25, slopeMag) * sheenBand * 0.14;
+  float satinSheen = crestDelta * sheenBand * 0.14 * (1.0 - ex * 0.9);
 
   // Composite velvet back wash + curling foreground ribbons
   float tCombined = clamp(max(tBack * 0.92, tFront) + satinSheen * 0.45, 0.0, 1.0);
@@ -288,14 +291,19 @@ void main() {
     mix(0.72, 0.90, u_light),
     length((p - coreCenter) * vec2(0.78, 0.96))
   );
-  col = mix(u_c0, col, mix(mix(0.74, 0.08, u_light), 1.0, coreCalm));
+  // Seamless base transition from pure #FFFFFF auth canvas -> gallery #FAF9F7 on exit
+  vec3 galleryBase = vec3(250.0 / 255.0, 249.0 / 255.0, 247.0 / 255.0);
+  vec3 targetBase = mix(u_c0, galleryBase, ex * u_light);
+  col = mix(targetBase, col, mix(mix(0.74, 0.08, u_light), 1.0, coreCalm));
+  // Soft tail wash ensuring pixel-perfect convergence to galleryBase at u_exit == 1.0
+  col = mix(col, galleryBase, smoothstep(0.50, 1.0, ex) * u_light);
 
   // Adaptive fine cinema micro-dither (stronger in dark shadows; feather-soft on pure white)
   float n1 = hash21(gl_FragCoord.xy + fract(u_time) * 13.7);
   float n2 = hash21(gl_FragCoord.xy * 1.37 + 91.7);
   float darkDither = mix(2.15, 1.25, smoothstep(0.0, 0.34, tCombined));
   float lightDither = mix(0.0, 0.95, smoothstep(0.04, 0.42, tCombined));
-  float shadowBoost = mix(darkDither, lightDither, u_light);
+  float shadowBoost = mix(darkDither, lightDither, u_light) * (1.0 - ex * 0.85);
   float dither = (n1 + n2 - 1.0) * (shadowBoost / 255.0);
   col = clamp(col + dither, 0.0, 1.0);
 
@@ -323,14 +331,25 @@ export const ThermalGradientCanvas: React.FC<ThermalGradientCanvasProps> = ({
   stageMode,
   variant = 'light',
   dir,
+  paused = false,
+  exiting = false,
+  onExitComplete,
   className = '',
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const startOrSyncRef = useRef<(() => void) | null>(null);
+  const onExitCompleteRef = useRef(onExitComplete);
+  onExitCompleteRef.current = onExitComplete;
   const initialLight = variant === 'light' ? 1 : 0;
   const stateRef = useRef({
     stageMode,
     variant,
     dir,
+    paused,
+    exiting,
+    exitElapsedSec: exiting ? 2.0 : 0,
+    exitMix: exiting ? 1 : 0,
+    exitNotified: exiting,
     currentFlow: stageMode === 'flow' ? 1 : 0,
     targetFlow: stageMode === 'flow' ? 1 : 0,
     currentLight: initialLight,
@@ -345,12 +364,26 @@ export const ThermalGradientCanvas: React.FC<ThermalGradientCanvasProps> = ({
 
   useEffect(() => {
     const s = stateRef.current;
+    const wasExiting = s.exiting;
     s.stageMode = stageMode;
     s.variant = variant;
     s.dir = dir;
+    s.paused = paused;
+    s.exiting = exiting;
+    if (!exiting && wasExiting) {
+      // Returning to Auth: snap immediately back to blazing full silk behind the curtain
+      s.exitElapsedSec = 0;
+      s.exitMix = 0;
+      s.exitNotified = false;
+    } else if (exiting && !wasExiting) {
+      s.exitElapsedSec = 0;
+      s.exitMix = 0;
+      s.exitNotified = false;
+    }
     s.targetFlow = stageMode === 'flow' ? 1 : 0;
     s.targetLight = variant === 'light' ? 1 : 0;
-  }, [stageMode, variant, dir]);
+    startOrSyncRef.current?.();
+  }, [stageMode, variant, dir, paused, exiting]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -417,6 +450,7 @@ export const ThermalGradientCanvas: React.FC<ThermalGradientCanvasProps> = ({
     const uFlow = gl.getUniformLocation(program, 'u_flow');
     const uLight = gl.getUniformLocation(program, 'u_light');
     const uRtl = gl.getUniformLocation(program, 'u_rtl');
+    const uExit = gl.getUniformLocation(program, 'u_exit');
     const uPointer = gl.getUniformLocation(program, 'u_pointer');
     const uPtrActive = gl.getUniformLocation(program, 'u_ptrActive');
 
@@ -472,8 +506,9 @@ export const ThermalGradientCanvas: React.FC<ThermalGradientCanvasProps> = ({
 
     const resizeCanvas = () => {
       const rect = canvas.getBoundingClientRect();
-      const w = Math.max(220, Math.min(460, Math.round(rect.width * 0.3)));
-      const h = Math.max(140, Math.min(300, Math.round(rect.height * 0.3)));
+      // Bilinear-optimal low-res atmospheric buffer (~3x fewer pixels, even smoother silk falloff)
+      const w = Math.max(160, Math.min(260, Math.round(rect.width * 0.18)));
+      const h = Math.max(100, Math.min(170, Math.round(rect.height * 0.18)));
       if (canvas.width !== w || canvas.height !== h) {
         canvas.width = w;
         canvas.height = h;
@@ -503,14 +538,17 @@ export const ThermalGradientCanvas: React.FC<ThermalGradientCanvasProps> = ({
       gl.uniform1f(uFlow, s.currentFlow);
       gl.uniform1f(uLight, s.currentLight);
       gl.uniform1f(uRtl, rtl ? 1.0 : 0.0);
+      gl.uniform1f(uExit, s.exitMix);
       gl.uniform2f(uPointer, s.ptrX, s.ptrY);
-      gl.uniform1f(uPtrActive, staticMode ? 0.0 : s.ptrActive);
+      gl.uniform1f(uPtrActive, staticMode ? 0.0 : s.ptrActive * (1.0 - s.exitMix));
       gl.drawArrays(gl.TRIANGLES, 0, 6);
 
       lastStaticFlow = s.currentFlow;
       lastStaticLight = s.currentLight;
       lastStaticRtl = rtl;
     };
+
+    let lastTickMs = performance.now();
 
     const stopLoop = () => {
       if (rafId) {
@@ -527,13 +565,32 @@ export const ThermalGradientCanvas: React.FC<ThermalGradientCanvasProps> = ({
     };
 
     const tick = (now: number) => {
-      if (disposed || document.hidden || isStaticMode() || isCurtainActive()) {
+      if (disposed || document.hidden || isStaticMode() || isCurtainActive() || stateRef.current.paused) {
         rafId = 0;
         return;
       }
 
       const s = stateRef.current;
+      const dtSec = Math.max(0, Math.min(0.06, (now - lastTickMs) * 0.001));
+      lastTickMs = now;
       let dirty = false;
+
+      // Drive organic shader heat-haze exit curve at a calm ~35fps cadence so 2D ball stage keeps full 60-120fps
+      if (s.exiting && s.exitMix < 1) {
+        s.exitElapsedSec += dtSec;
+        const raw = Math.max(0, Math.min(1, (s.exitElapsedSec - 0.36) / 1.38));
+        const eased = raw * raw * raw * (raw * (raw * 6 - 15) + 10);
+        if (Math.abs(eased - s.exitMix) > 0.0005 || raw >= 1) {
+          s.exitMix = raw >= 1 ? 1 : eased;
+        }
+        if (s.exitMix >= 1 && !s.exitNotified) {
+          s.exitNotified = true;
+          drawFrame((now - startTime) * 0.001);
+          rafId = 0;
+          onExitCompleteRef.current?.();
+          return;
+        }
+      }
 
       const flowDiff = s.targetFlow - s.currentFlow;
       if (Math.abs(flowDiff) < 0.002) {
@@ -566,7 +623,8 @@ export const ThermalGradientCanvas: React.FC<ThermalGradientCanvasProps> = ({
         s.ptrActive += activeDiff * 0.05;
       }
 
-      if (now - lastDraw >= 32 || dirty) {
+      const minIntervalMs = s.exiting && s.exitMix < 1 ? 28 : 34;
+      if (now - lastDraw >= minIntervalMs || (dirty && now - lastDraw >= 16)) {
         lastDraw = now;
         drawFrame((now - startTime) * 0.001);
       }
@@ -577,6 +635,11 @@ export const ThermalGradientCanvas: React.FC<ThermalGradientCanvasProps> = ({
     const startOrSync = () => {
       if (disposed) return;
       const s = stateRef.current;
+      if (s.paused) {
+        stopLoop();
+        stopPoll();
+        return;
+      }
       const staticMode = isStaticMode();
 
       if (staticMode) {
@@ -617,13 +680,15 @@ export const ThermalGradientCanvas: React.FC<ThermalGradientCanvasProps> = ({
           hasStartedLoop = true;
           startTime = performance.now() - 2400;
         }
+        lastTickMs = performance.now();
         lastDraw = 0;
         rafId = requestAnimationFrame(tick);
       }
     };
+    startOrSyncRef.current = startOrSync;
 
     const onPointerMove = (e: PointerEvent) => {
-      if (isStaticMode() || isCurtainActive() || e.pointerType === 'touch') return;
+      if (isStaticMode() || isCurtainActive() || stateRef.current.paused || e.pointerType === 'touch') return;
       const s = stateRef.current;
       const vw = Math.max(window.innerWidth, 1);
       const vh = Math.max(window.innerHeight, 1);
@@ -637,7 +702,7 @@ export const ThermalGradientCanvas: React.FC<ThermalGradientCanvasProps> = ({
     };
 
     const onResize = () => {
-      if (disposed) return;
+      if (disposed || stateRef.current.paused) return;
       resizeCanvas();
       if (isStaticMode() || isCurtainActive()) {
         drawFrame(2.4);
@@ -689,6 +754,7 @@ export const ThermalGradientCanvas: React.FC<ThermalGradientCanvasProps> = ({
 
     return () => {
       disposed = true;
+      startOrSyncRef.current = null;
       stopLoop();
       stopPoll();
       window.removeEventListener('pointermove', onPointerMove);
