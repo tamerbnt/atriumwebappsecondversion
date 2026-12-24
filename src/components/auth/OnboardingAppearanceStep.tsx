@@ -78,14 +78,10 @@ export const OnboardingAppearanceStep: React.FC<OnboardingAppearanceStepProps> =
   return (
     <div
       data-testid="onb-appearance-step"
-      className="w-full flex flex-col gap-[clamp(10px,1.5dvh,16px)] text-start"
+      className="w-full flex flex-col gap-[clamp(18px,2.6dvh,28px)] text-start"
     >
       {/* Display Mode Row: Dark / Light / System Auto */}
-      <div className="flex flex-col gap-[6px]">
-        <div className="t-cap font-semibold uppercase tracking-[0.08em] text-[var(--ob-text-dim,#BFA395)]">
-          {isAr ? 'نمط العرض' : isFr ? 'Mode d’affichage' : 'Display Mode'}
-        </div>
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-[var(--s2,8px)]">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-[var(--s2,8px)]">
           {modeOptions.map((opt) => {
             const isSelected = themeMode === opt.mode;
             return (
@@ -127,25 +123,10 @@ export const OnboardingAppearanceStep: React.FC<OnboardingAppearanceStepProps> =
               </button>
             );
           })}
-        </div>
       </div>
 
       {/* Color Palette Grid with Live Scoped Mini-Dashboard Previews */}
-      <div className="flex flex-col gap-[6px]">
-        <div className="flex items-center justify-between gap-2">
-          <div className="t-cap font-semibold uppercase tracking-[0.08em] text-[var(--ob-text-dim,#BFA395)]">
-            {isAr ? 'لوحة الألوان' : isFr ? 'Palette de couleurs' : 'Color Palette'}
-          </div>
-          <span className="t-cap text-[var(--ob-text-dim,#BFA395)]">
-            {isAr
-              ? `معاينة حية · ${theme === 'dark' ? 'داكن' : 'فاتح'}`
-              : isFr
-              ? `Aperçu en direct · ${theme === 'dark' ? 'Sombre' : 'Clair'}`
-              : `Live preview · ${theme === 'dark' ? 'Dark' : 'Light'}`}
-          </span>
-        </div>
-
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-[var(--s2,8px)]">
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-[var(--s2,8px)]">
           {ONBOARDING_PALETTES.map((pal) => {
             const isSelected = palette === pal.id;
 
@@ -232,7 +213,6 @@ export const OnboardingAppearanceStep: React.FC<OnboardingAppearanceStepProps> =
             );
           })}
         </div>
-      </div>
     </div>
   );
 };

@@ -275,7 +275,14 @@ export function LivePopoverPanel({
   if (typeof document === 'undefined' || !shouldMount || !anchor) return null;
 
   const currentTheme =
-    theme || (document.documentElement.classList.contains('dark') ? 'dark' : 'light');
+    theme ||
+    (anchor.closest('.onboarding-backdrop--light')
+      ? 'light'
+      : anchor.closest('.onboarding-backdrop--dark')
+      ? 'dark'
+      : document.documentElement.classList.contains('dark')
+      ? 'dark'
+      : 'light');
 
   return createPortal(
     <div

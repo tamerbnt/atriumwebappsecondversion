@@ -112,9 +112,17 @@ export const AcceptInviteScreen: React.FC<{ onAccepted?: () => void }> = ({ onAc
       dir={isAr ? 'rtl' : 'ltr'}
       className="selection:bg-[var(--pri)] selection:text-[var(--on-pri)]"
     >
+      {/* True Viewport-Center Atrium Logo matching Onboarding */}
+      <div
+        aria-hidden="false"
+        className="pointer-events-none fixed top-[clamp(18px,2.8dvh,30px)] left-1/2 -translate-x-1/2 z-30 hidden lg:flex items-center justify-center"
+      >
+        <AtriumLogo variant="horizontal" tone="on-white" height={isCompactHeight ? 38 : 46} />
+      </div>
+
       <div className="relative z-10 flex-1 min-h-0 w-full flex flex-col">
         <main
-          className={`relative w-full max-w-[1520px] mx-auto px-[clamp(16px,3vw,44px)] pt-[clamp(8px,1.5dvh,20px)] ${
+          className={`relative w-full max-w-[1520px] mx-auto px-[clamp(16px,3vw,44px)] pt-[clamp(16px,2.5dvh,28px)] lg:pt-[clamp(76px,10dvh,96px)] ${
             !isTightHeight ? 'pb-[clamp(8px,1.5dvh,20px)] overflow-visible' : 'pb-[32px] overflow-y-auto'
           } flex-1 min-h-0 flex flex-col items-center`}
         >
@@ -122,9 +130,10 @@ export const AcceptInviteScreen: React.FC<{ onAccepted?: () => void }> = ({ onAc
             <div className="w-full min-h-full flex-1 flex flex-col justify-center items-center">
               <div className="w-full max-w-[460px] mx-auto min-h-0 flex flex-col justify-center gap-[clamp(20px,2.8dvh,28px)] py-[clamp(8px,1.5dvh,16px)] overflow-visible">
                 <div className="flex flex-col gap-[clamp(16px,2.2dvh,22px)] shrink-0">
-                  <div className="flex items-center justify-between gap-3">
-                    <AtriumLogo variant="horizontal" tone="on-white" height={isCompactHeight ? 32 : 40} />
-
+                  <div className="flex lg:hidden items-center justify-center">
+                    <AtriumLogo variant="horizontal" tone="on-white" height={isCompactHeight ? 34 : 40} />
+                  </div>
+                  <div className="flex items-center justify-end gap-3">
                     <div className="relative z-30">
                       <button
                         ref={setLangAnchorEl}
@@ -136,7 +145,7 @@ export const AcceptInviteScreen: React.FC<{ onAccepted?: () => void }> = ({ onAc
                         onClick={() => setLangMenuOpen((v) => !v)}
                         className="h-[var(--btn-sm-h,32px)] px-[var(--btn-sm-px,12px)] rounded-[var(--r-ctl-sm,10px)] bg-white/[0.06] hover:bg-white/[0.12] [--sq-stroke:rgba(255,255,255,0.14)] text-white t-small font-medium flex items-center gap-[var(--btn-sm-gap,6px)] transition-colors cursor-pointer whitespace-nowrap shrink-0"
                       >
-                        <Globe size={15} strokeWidth={2} className="text-[var(--brand-on-dark)] shrink-0" aria-hidden="true" />
+                        <Globe size={15} strokeWidth={2} className="text-[var(--ob-text-muted)] shrink-0" aria-hidden="true" />
                         <span>{language === 'ar' ? 'العربية' : language === 'fr' ? 'Français' : 'English'}</span>
                       </button>
 
@@ -244,7 +253,7 @@ export const AcceptInviteScreen: React.FC<{ onAccepted?: () => void }> = ({ onAc
                       if (error) setError(null);
                     }}
                     prefix={
-                      <span className="inline-flex items-center justify-center shrink-0 text-[var(--ob-amber,#E88B38)]">
+                      <span className="inline-flex items-center justify-center shrink-0 text-[var(--ob-text-muted,#4A3E38)]">
                         <KeyRound size={20} strokeWidth={1.8} aria-hidden="true" />
                       </span>
                     }

@@ -116,7 +116,7 @@ import {
 import { tenantService } from '../../lib/supabase/services/tenantService';
 import { referralService } from '../../lib/supabase/services/referralService';
 import { resolveTransitionOrigin } from '../../utils/themeTransition';
-import { OnboardingColumnStage } from './OnboardingColumnStage';
+import { OnboardingColumnStage, type OnboardingColumnStageHandle } from './OnboardingColumnStage';
 import { ThermalGradientCanvas } from './ThermalGradientCanvas';
 import { OnboardingLanguageStep } from './OnboardingLanguageStep';
 import { OnboardingPasswordStep } from './OnboardingPasswordStep';
@@ -414,6 +414,8 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
   } | null;
   const [curtainState, setCurtainState] = useState<CurtainState>(null);
   const [ballPulseKey, setBallPulseKey] = useState(0);
+  const desktopStageControlRef = useRef<OnboardingColumnStageHandle | null>(null);
+  const lastHoverCardRef = useRef<Element | null>(null);
   // Visual column index moves strictly +/-1 per transition (even when Skip Discovery jumps to Step 8)
   const [columnStep, setColumnStep] = useState<number>(initialStep);
   const prevLogicalStepRef = useRef<number>(currentStep);
@@ -1280,6 +1282,103 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
     return list;
   }, [catalogSearchQuery, selectedCatalogCategoryFilter]);
 
+  // Top 1–3 exact or fuzzy-close trade suggestions shown only when the user types a query in Step 6
+  const topTradeMatches = useMemo(() => {
+    const rawQuery = catalogSearchQuery.trim();
+    if (!rawQuery) return [];
+
+    const normalizeText = (s: string) =>
+      s
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .trim();
+
+    const levenshtein = (a: string, b: string): number => {
+      if (a === b) return 0;
+      if (Math.abs(a.length - b.length) > 2) return 3;
+      const m = a.length;
+      const n = b.length;
+      let prev = Array.from({ length: n + 1 }, (_, i) => i);
+      for (let i = 1; i <= m; i++) {
+        const curr = [i];
+        let rowMin = i;
+        for (let j = 1; j <= n; j++) {
+          const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+          const val = Math.min(prev[j] + 1, curr[j - 1] + 1, prev[j - 1] + cost);
+          curr.push(val);
+          if (val < rowMin) rowMin = val;
+        }
+        if (rowMin > 2) return 3;
+        prev = curr;
+      }
+      return prev[n];
+    };
+
+    const q = normalizeText(rawQuery);
+    const qTokens = q.split(/[\s,;&/·-]+/).filter((tok) => tok.length >= 2);
+    const scored: Array<{ trade: CatalogBusinessTrade; score: number }> = [];
+
+    for (const trade of FULL_16_VERTICAL_CATALOG) {
+      if (isTradeComingSoon(trade.id)) continue;
+      const nameEn = normalizeText(trade.name.en);
+      const nameFr = normalizeText(trade.name.fr);
+      const nameAr = trade.name.ar.trim().toLowerCase();
+      const badgeEn = normalizeText(trade.badge.en);
+      const badgeFr = normalizeText(trade.badge.fr);
+      const keywords = trade.keywords.map(normalizeText);
+      const allNames = [nameEn, nameFr, nameAr];
+
+      let score = 0;
+
+      if (allNames.some((n) => n === q)) score += 120;
+      else if (allNames.some((n) => n.startsWith(q))) score += 90;
+      else if (allNames.some((n) => n.includes(q))) score += 70;
+      else if (keywords.some((kw) => kw === q)) score += 65;
+      else if (keywords.some((kw) => kw.includes(q))) score += 55;
+      else if (badgeEn.includes(q) || badgeFr.includes(q)) score += 35;
+
+      const candidateWords = Array.from(
+        new Set(
+          [nameEn, nameFr, badgeEn, badgeFr, ...keywords]
+            .flatMap((s) => s.split(/[\s,;&/·()'-]+/))
+            .filter((w) => w.length >= 2)
+        )
+      );
+
+      for (const tok of qTokens.length > 0 ? qTokens : [q]) {
+        if (allNames.some((n) => n.includes(tok))) {
+          score += 24;
+        } else if (keywords.some((kw) => kw.includes(tok))) {
+          score += 18;
+        } else {
+          let bestWordScore = 0;
+          for (const w of candidateWords) {
+            if (w === tok) {
+              bestWordScore = Math.max(bestWordScore, 22);
+            } else if (w.startsWith(tok) || tok.startsWith(w)) {
+              bestWordScore = Math.max(bestWordScore, 14);
+            } else if (tok.length >= 3 && w.length >= 3) {
+              const dist = levenshtein(tok, w);
+              const maxAllowed = tok.length >= 6 ? 2 : 1;
+              if (dist <= maxAllowed) {
+                bestWordScore = Math.max(bestWordScore, dist === 1 ? 11 : 7);
+              }
+            }
+          }
+          score += bestWordScore;
+        }
+      }
+
+      if (score > 0) {
+        scored.push({ trade, score });
+      }
+    }
+
+    scored.sort((a, b) => b.score - a.score);
+    return scored.slice(0, 3).map((entry) => entry.trade);
+  }, [catalogSearchQuery]);
+
   // Derive recommended vertical across all 16 verticals using full discovery signal matrix
   const verticalInference = useMemo(
     () =>
@@ -1414,7 +1513,9 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
         missing = !settlementStyle;
         break;
       case 6:
-        missing = !selectedTradeId || isTradeComingSoon(selectedTradeId);
+        missing =
+          (!selectedTradeId || isTradeComingSoon(selectedTradeId)) &&
+          !catalogSearchQuery.trim();
         break;
       case 7:
         missing = !referralSource;
@@ -2114,6 +2215,23 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
           id: 'onb-step-6-continue',
           onClick: () => {
             if (!validateDiscoveryStep(6)) return false;
+            const query = catalogSearchQuery.trim();
+            if (query && (!selectedTradeId || isTradeComingSoon(selectedTradeId))) {
+              const bestMatch = topTradeMatches[0];
+              if (bestMatch) {
+                setSelectedTradeId(bestMatch.id);
+              } else {
+                const customTrade: CatalogBusinessTrade = {
+                  id: `custom_${Date.now()}`,
+                  category: 'project_milestone',
+                  name: { fr: query, ar: query, en: query },
+                  badge: { fr: 'Sur mesure', ar: 'مخصص', en: 'Custom' },
+                  keywords: [query.toLowerCase()],
+                };
+                setCustomTradeObject(customTrade);
+                setSelectedTradeId(customTrade.id);
+              }
+            }
             scheduleAfterContinueSlingshot(() => setCurrentStep(7));
           },
         };
@@ -2312,7 +2430,7 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
                 onClick={() => commitForfaitSelectionAndContinue(true)}
                 className="h-[36px] px-[14px] rounded-[var(--r-ctl-sm,10px)] border border-white/20 [--sq-stroke:rgba(255,255,255,0.2)] bg-white/[0.14] hover:bg-white/[0.22] text-[#FAF5F0] t-small font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer whitespace-nowrap"
               >
-                <Sparkles size={14} strokeWidth={2} aria-hidden="true" className="text-[var(--brand-on-dark,#FF8F63)] shrink-0" />
+                <Sparkles size={14} strokeWidth={2} aria-hidden="true" className="shrink-0" />
                 <span>
                   {isAr
                     ? 'تخطي · تجربة 14 يوماً مجاناً'
@@ -2486,6 +2604,67 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
     ? '01 / 12'
     : `${String(Math.min(MAX_ONBOARDING_STEP + 1, currentStep + 1)).padStart(2, '0')} / ${MAX_ONBOARDING_STEP + 1}`;
 
+  useEffect(() => {
+    lastHoverCardRef.current = null;
+    desktopStageControlRef.current?.setHoverPosition(null);
+  }, [currentStep, isAuthStage]);
+
+  const handleRightCanvasPointerOver = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType === 'touch' || isAuthStage) return;
+    const ctrl = desktopStageControlRef.current;
+    if (!ctrl) return;
+    const target = e.target as HTMLElement | null;
+    if (!target) return;
+    if (target.closest('[data-testid="onb-floating-nav"], #onb-step-11-launch')) {
+      if (lastHoverCardRef.current !== null) {
+        lastHoverCardRef.current = null;
+        ctrl.setHoverPosition(null);
+      }
+      return;
+    }
+    const card = target.closest(
+      'button:not(:disabled), [role="radio"], [role="option"], [role="checkbox"], [data-onb-card]'
+    );
+    if (!card) {
+      if (lastHoverCardRef.current !== null) {
+        lastHoverCardRef.current = null;
+        ctrl.setHoverPosition(null);
+      }
+      return;
+    }
+    if (card === lastHoverCardRef.current) return;
+    lastHoverCardRef.current = card;
+
+    // Walk up up to 2 levels to locate the sibling card list (handles cards wrapped in motion/layout divs)
+    const CARD_SEL = 'button:not(:disabled), [role="radio"], [role="option"], [role="checkbox"], [data-onb-card]';
+    let group: Element | null = card.parentElement;
+    let peers: Element[] = [];
+    for (let depth = 0; depth < 3 && group && group !== e.currentTarget; depth++) {
+      const found = Array.from(group.querySelectorAll(CARD_SEL)).filter(
+        (el) => !el.closest('[data-testid="onb-floating-nav"], #onb-step-11-launch')
+      );
+      if (found.length >= 2 && found.length <= 24) {
+        peers = found;
+        break;
+      }
+      group = group.parentElement;
+    }
+
+    const idx = peers.indexOf(card);
+    if (peers.length < 2 || idx === -1) {
+      ctrl.setHoverPosition(null);
+      return;
+    }
+    // Map rank 1..N symmetrically onto [-1, +1] (e.g. for 6 cards: 1->-1, 4->+0.2, 6->+1)
+    const normalized = (idx / (peers.length - 1)) * 2 - 1;
+    ctrl.setHoverPosition(normalized);
+  };
+
+  const handleRightCanvasPointerLeave = () => {
+    lastHoverCardRef.current = null;
+    desktopStageControlRef.current?.setHoverPosition(null);
+  };
+
   const handleRightCanvasClick = (e: React.MouseEvent<HTMLDivElement>) => {
     const target = e.target as HTMLElement | null;
     if (!target || isAuthStage) return;
@@ -2544,18 +2723,28 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
         />
       </div>
 
-      {/* Mobile Compact Top Stage (< lg) — transparent over live thermal gradient, then seamless #FAF9F7 */}
-      <OnboardingColumnStage
-        stepIndex={columnStep}
-        maxStep={Math.max(MAX_ONBOARDING_STEP, columnStep + 1)}
-        isAuthStage={isAuthStage}
-        isFinalStep={currentStep >= MAX_ONBOARDING_STEP}
-        pulseKey={ballPulseKey}
-        isLaunching={isLaunchingToDashboard}
-        compact
-        transparentBackdrop
-        className="lg:hidden w-full h-[184px] shrink-0"
-      />
+      {/* Mobile Compact Top Stage (< lg) — collapsed on Auth so Sign-up matches Login vertically, glides open on ball entry */}
+      <div
+        className={`lg:hidden w-full shrink-0 overflow-hidden ${
+          isAuthStage ? 'h-0' : 'h-[184px]'
+        } ${
+          isReducedMotion
+            ? ''
+            : 'transition-[height] duration-[640ms] ease-[cubic-bezier(0.22,1,0.36,1)]'
+        }`}
+      >
+        <OnboardingColumnStage
+          stepIndex={columnStep}
+          maxStep={Math.max(MAX_ONBOARDING_STEP, columnStep + 1)}
+          isAuthStage={isAuthStage}
+          isFinalStep={currentStep >= MAX_ONBOARDING_STEP}
+          pulseKey={ballPulseKey}
+          isLaunching={isLaunchingToDashboard}
+          compact
+          transparentBackdrop
+          className="w-full h-[184px]"
+        />
+      </div>
 
       {/* Desktop Full-Viewport Seamless Stage (unclipped, always anchored left even in Arabic RTL) */}
       <OnboardingColumnStage
@@ -2565,51 +2754,63 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
         isFinalStep={currentStep >= MAX_ONBOARDING_STEP}
         pulseKey={ballPulseKey}
         isLaunching={isLaunchingToDashboard}
+        controlRef={desktopStageControlRef}
         fullscreen
         transparentBackdrop
         className="hidden lg:block"
       />
 
-      {/* Physical-left spacer preserving exact desktop column layout with zero clipping border */}
+      {/* Physical-left spacer: collapsed during Auth so Sign-up sits at exact viewport center matching Login,
+          then glides open smoothly in harmony with the ball entering onto Column 0 */}
       <div
         aria-hidden="true"
-        className="hidden lg:block w-[clamp(340px,36vw,500px)] h-full shrink-0 pointer-events-none"
+        className={`hidden lg:block h-full shrink-0 pointer-events-none ${
+          isAuthStage ? 'w-0' : 'w-[clamp(340px,36vw,500px)]'
+        } ${
+          isReducedMotion
+            ? ''
+            : 'transition-[width] duration-[720ms] ease-[cubic-bezier(0.22,1,0.36,1)]'
+        }`}
       />
 
-      {/* True Viewport-Center Atrium Logo on Onboarding Steps (!isAuthStage) */}
-      {!isAuthStage && (
-        <div
-          aria-hidden="false"
-          className="pointer-events-none fixed top-[clamp(18px,2.8dvh,30px)] left-1/2 -translate-x-1/2 z-30 hidden lg:flex items-center justify-center"
-        >
-          <OnboardingBrandLockup
-            variant="horizontal"
-            height={isCompactHeight ? 30 : 36}
-            stepKey={currentStep}
-            isReducedMotion={isReducedMotion}
-          />
-        </div>
-      )}
+      {/* True Viewport-Center Atrium Logo shared identically across Sign-Up & Onboarding Steps */}
+      <div
+        aria-hidden="false"
+        className="pointer-events-none fixed top-[clamp(18px,2.8dvh,30px)] left-1/2 -translate-x-1/2 z-30 hidden lg:flex items-center justify-center"
+      >
+        <OnboardingBrandLockup
+          variant="horizontal"
+          height={isCompactHeight ? 38 : 46}
+          stepKey={isAuthStage ? undefined : currentStep}
+          isReducedMotion={isReducedMotion}
+        />
+      </div>
 
       {/* Right Onboarding Steps Canvas (transparent so live thermal gradient & incoming column never clip) */}
       <div
         dir={isAr ? 'rtl' : 'ltr'}
         onClick={handleRightCanvasClick}
+        onPointerOver={handleRightCanvasPointerOver}
+        onPointerLeave={handleRightCanvasPointerLeave}
         className="relative z-10 flex-1 min-w-0 min-h-0 h-full flex flex-col bg-transparent"
       >
         <main
           ref={mainScrollRef}
-          className={`relative w-full mx-auto px-[clamp(20px,3.5vw,56px)] pt-[clamp(16px,2.5dvh,32px)] ${
+          className={`relative w-full mx-auto ${
+            isAuthStage
+              ? 'max-w-[1520px] px-[clamp(16px,3vw,44px)] pt-[clamp(16px,2.5dvh,28px)]'
+              : 'px-[clamp(20px,3.5vw,56px)] pt-[clamp(16px,2.5dvh,32px)]'
+          } ${
             !isAuthStage
-              ? 'pb-[88px] overflow-y-auto'
+              ? 'lg:pt-0 pb-[88px] overflow-y-auto'
               : !isTightHeight
-              ? 'pb-[clamp(16px,2.5dvh,32px)] overflow-y-auto'
-              : 'pb-[36px] overflow-y-auto'
+              ? 'lg:pt-[clamp(76px,10dvh,96px)] pb-[clamp(8px,1.5dvh,20px)] overflow-y-auto'
+              : 'lg:pt-[clamp(76px,10dvh,96px)] pb-[32px] overflow-y-auto'
           } flex-1 min-h-0 flex flex-col items-center`}
         >
           <div
             className={`relative w-full min-h-0 flex-1 flex flex-col items-center ${
-              isAuthStage ? 'justify-center my-auto' : ''
+              isAuthStage ? 'max-h-[860px] justify-center my-auto' : ''
             }`}
           >
           {isAuthStage ? (
@@ -2637,22 +2838,22 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
               {/* Auth / Returning User Form */}
               <div className="w-full max-w-[460px] mx-auto flex flex-col justify-center gap-[clamp(20px,2.8dvh,28px)] overflow-visible">
               {isReturningPlayStage ? (
-                <div className="w-full max-w-[440px] flex flex-col justify-center gap-[clamp(22px,3dvh,32px)]">
-                  {/* Top Anchor: Brand Lockup */}
+                <div className="w-full max-w-[440px] mx-auto flex flex-col justify-center gap-[clamp(22px,3dvh,32px)]">
+                  {/* Top Anchor: Mobile Brand Lockup (Desktop logo is fixed viewport top-center) */}
                   <div
                     style={{ '--cascade-idx': 0, '--cascade-step': '46ms' } as React.CSSProperties}
-                    className="onb-cascade-item flex items-center shrink-0"
+                    className="onb-cascade-item flex lg:hidden items-center justify-center shrink-0"
                   >
                     <OnboardingBrandLockup
                       variant="horizontal"
-                      height={isTightHeight ? 34 : isCompactHeight ? 42 : 48}
+                      height={isCompactHeight ? 34 : 40}
                       isReducedMotion={isReducedMotion}
                     />
                   </div>
 
                   {/* Middle Core: Greeting + Recognized Identity + Primary Play CTA */}
                   <div className="w-full flex flex-col justify-center gap-[clamp(20px,2.8dvh,28px)] shrink-0">
-                    <div className="flex flex-col items-start text-start">
+                    <div className="flex flex-col items-center text-center">
                       <h1
                         style={{ '--cascade-idx': 1, '--cascade-step': '46ms' } as React.CSSProperties}
                         className="onb-cascade-item onb-cascade-text onboarding-auth-title text-[var(--ob-text-heading)]"
@@ -2696,7 +2897,7 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
                           </div>
                         )}
                         <div className="t-cap text-[var(--ob-amber,#FF8F63)] font-medium truncate flex items-center gap-1.5 mt-0.5">
-                          <Building2 size={13} strokeWidth={2} aria-hidden="true" className="shrink-0" />
+                          <Building2 size={13} strokeWidth={2} aria-hidden="true" className="shrink-0 text-[var(--ob-text-muted)]" />
                           <span className="truncate">
                             {currentBusinessName}
                             {currentBranchName ? ` · ${currentBranchName}` : ''}
@@ -2766,9 +2967,9 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
                     <button
                       type="button"
                       onClick={() => setForceCreateWorkspace(true)}
-                      className="t-small font-medium text-[var(--brand-on-dark,#FF8F63)] hover:underline inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                      className="t-small font-medium text-[var(--ob-text-heading)] hover:underline inline-flex items-center gap-1.5 transition-colors cursor-pointer"
                     >
-                      <Plus size={14} strokeWidth={2} aria-hidden="true" />
+                      <Plus size={14} strokeWidth={2} className="text-[var(--ob-text-muted)] shrink-0" aria-hidden="true" />
                       <span>
                         {isAr ? 'إنشاء مساحة جديدة' : isFr ? 'Créer un nouvel espace' : 'Create new workspace'}
                       </span>
@@ -2777,25 +2978,25 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
                 </div>
               ) : (
               <div
-                className="w-full max-w-[440px] flex flex-col justify-center gap-[clamp(18px,2.6dvh,26px)]"
+                className="w-full max-w-[440px] mx-auto flex flex-col justify-center gap-[clamp(18px,2.6dvh,26px)]"
                 onTouchStart={handleTouchStart}
                 onTouchEnd={handleTouchEnd}
               >
-                {/* Zone 1: Brand Anchor */}
+                {/* Zone 1: Mobile Brand Anchor (Desktop logo is fixed viewport top-center) */}
                 <div
                   style={{ '--cascade-idx': 0, '--cascade-step': '46ms' } as React.CSSProperties}
-                  className="onb-cascade-item flex items-center shrink-0"
+                  className="onb-cascade-item flex lg:hidden items-center justify-center shrink-0"
                 >
                   <OnboardingBrandLockup
                     variant="horizontal"
-                    height={isTightHeight ? 34 : isCompactHeight ? 42 : 48}
+                    height={isCompactHeight ? 34 : 40}
                     isReducedMotion={isReducedMotion}
                   />
                 </div>
 
                 {/* Zone 2 + Zone 3: Balanced Heading & Step 0 Credential Cluster */}
                 <div className="w-full flex flex-col justify-center gap-[clamp(18px,2.6dvh,24px)] shrink-0">
-                  {renderQuestionHeader(false, false, false)}
+                  {renderQuestionHeader(true, false, false)}
 
                   <div className="flex flex-col gap-[clamp(14px,2dvh,18px)] w-full">
                     {/* Primary Google SSO One-Click Experience */}
@@ -2861,7 +3062,7 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
                         role="status"
                         className="px-[var(--s3,12px)] py-[var(--s2,8px)] rounded-[var(--r-ctl,12px)] bg-white/[0.06] border border-white/15 t-cap text-[var(--hero-b)] flex items-center gap-[var(--s2,8px)]"
                       >
-                        <AlertCircle size={15} strokeWidth={2} aria-hidden="true" className="shrink-0 text-[var(--brand-on-dark,#FF8F63)]" />
+                        <AlertCircle size={15} strokeWidth={2} aria-hidden="true" className="shrink-0 text-[var(--ob-text-muted)]" />
                         <span>{authInfoNotice}</span>
                       </div>
                     )}
@@ -2889,7 +3090,7 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
                           className="p-[var(--s3,12px)] rounded-[var(--r-card,16px)] bg-white/[0.06] [--sq-stroke:rgba(255,143,99,0.45)] flex flex-col gap-[var(--s2,8px)]"
                         >
                           <div className="flex items-start gap-[var(--s2,8px)] t-small text-[#FFF5EE]">
-                            <AlertCircle size={16} strokeWidth={2} aria-hidden="true" className="shrink-0 mt-0.5 text-[var(--brand-on-dark,#FF8F63)]" />
+                            <AlertCircle size={16} strokeWidth={2} aria-hidden="true" className="shrink-0 mt-0.5 text-[var(--ob-text-heading)]" />
                             <span>
                               {step0EmailConflict === 'invite_pending'
                                 ? isAr
@@ -3026,7 +3227,7 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
                             setFullName(String(val));
                             if (step0Error) setStep0Error(null);
                           }}
-                          prefix={<span className="inline-flex items-center justify-center shrink-0 text-[var(--ob-amber,#E88B38)]"><User size={20} strokeWidth={1.8} aria-hidden="true" /></span>}
+                          prefix={<span className="inline-flex items-center justify-center shrink-0 text-[var(--ob-text-muted,#4A3E38)]"><User size={20} strokeWidth={1.8} aria-hidden="true" /></span>}
                           height={isTightHeight ? 42 : isCompactHeight ? 44 : 48}
                           corner={12}
                         />
@@ -3049,7 +3250,7 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
                             if (step0ResendFeedback) setStep0ResendFeedback(null);
                           }}
                           invalid={Boolean(step0EmailConflict)}
-                          prefix={<span className="inline-flex items-center justify-center shrink-0 text-[var(--ob-amber,#E88B38)]"><Mail size={20} strokeWidth={1.8} aria-hidden="true" /></span>}
+                          prefix={<span className="inline-flex items-center justify-center shrink-0 text-[var(--ob-text-muted,#4A3E38)]"><Mail size={20} strokeWidth={1.8} aria-hidden="true" /></span>}
                           height={isTightHeight ? 42 : isCompactHeight ? 44 : 48}
                           corner={12}
                         />
@@ -3068,7 +3269,7 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
                             setPassword(String(val));
                             if (step0Error) setStep0Error(null);
                           }}
-                          prefix={<span className="inline-flex items-center justify-center shrink-0 text-[var(--ob-amber,#E88B38)]"><Lock size={20} strokeWidth={1.8} aria-hidden="true" /></span>}
+                          prefix={<span className="inline-flex items-center justify-center shrink-0 text-[var(--ob-text-muted,#4A3E38)]"><Lock size={20} strokeWidth={1.8} aria-hidden="true" /></span>}
                           height={isTightHeight ? 42 : isCompactHeight ? 44 : 48}
                           corner={12}
                         />
@@ -3135,7 +3336,7 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
               }
               className={`mx-auto w-full ${flowMaxWidthClass} ${
                 currentStep === 6 ? 'h-full min-h-0' : 'min-h-full'
-              } flex-1 flex flex-col justify-start py-[clamp(4px,1.2dvh,12px)] lg:pt-[clamp(140px,33dvh,300px)]`}
+              } flex-1 flex flex-col justify-start py-[clamp(4px,1.2dvh,12px)] lg:pt-[max(84px,calc(var(--onb-ball-top-y,33dvh)-var(--ob-title-cap-offset,10px)))]`}
               onTouchStart={handleTouchStart}
               onTouchEnd={handleTouchEnd}
             >
@@ -3145,7 +3346,7 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
                   <div className="flex items-center justify-center">
                     <OnboardingBrandLockup
                       variant="horizontal"
-                      height={isCompactHeight ? 28 : 34}
+                      height={isCompactHeight ? 34 : 40}
                       stepKey={currentStep}
                       isReducedMotion={isReducedMotion}
                     />
@@ -3154,8 +3355,8 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
                 {renderQuestionHeader(true, false, false)}
               </div>
 
-              {/* Zone 3: Active Step Body anchored consistently right beneath the ball-aligned header */}
-              <div className="w-full flex-1 min-h-0 flex flex-col justify-start mt-[clamp(16px,2.4dvh,28px)]">
+              {/* Zone 3: Active Step Body anchored with generous Apple-style breathing room beneath the header */}
+              <div className="w-full flex-1 min-h-0 flex flex-col justify-start mt-[clamp(36px,5.5dvh,64px)]">
                 <div
                   key={isPasswordStage ? 'step-password' : isLanguageStage ? 'step-language' : currentStep}
                   className={`w-full ${currentStep === 6 ? 'h-full flex-1 min-h-0 flex flex-col' : ''}`}
@@ -3398,7 +3599,7 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
                               }}
                               className="flex-1 h-[clamp(26px,3.6dvh,32px)] px-[var(--btn-sm-px,12px)] flex items-center justify-center gap-[var(--btn-sm-gap,6px)] rounded-[var(--r-ctl-sm,10px)] bg-white/5 hover:bg-white/10 text-[#F0DACF] hover:text-white t-btn [--sq-stroke:rgba(255,255,255,0.12)] hover:[--sq-stroke:rgba(255,255,255,0.25)] transition-all cursor-pointer group/btn"
                             >
-                              <span className="inline-flex items-center justify-center shrink-0 text-[var(--brand-on-dark,#FF8F63)] group-hover/btn:text-[var(--hero-t)]"><Eye size={16} strokeWidth={2} aria-hidden="true" className="shrink-0" /></span>
+                              <span className="inline-flex items-center justify-center shrink-0 text-[var(--ob-text-muted)] group-hover/btn:text-[var(--ob-text-heading)]"><Eye size={16} strokeWidth={2} aria-hidden="true" className="shrink-0" /></span>
                               <span className="truncate">{isAr ? 'عرض المخطط التنفيذي' : isFr ? 'Voir le schéma directeur' : 'Inspect Blueprint'}</span>
                             </button>
                             <div
@@ -3510,11 +3711,6 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
               {/* ------------------------------------------------------------- */}
               {currentStep === 4 && (() => {
                 const langKey = (isAr ? 'ar' : isFr ? 'fr' : 'en') as 'en' | 'fr' | 'ar';
-                const previewSize: BusinessSize =
-                  hoveredTeamScale ||
-                  teamScale ||
-                  (activeCategory === 'freelance_solo' ? 'solo' : 'small');
-                const previewRoles = getStandardRolesForCategorySize(activeCategory, previewSize);
 
                 return (
                   <div className="flex flex-col gap-[var(--ob-gap)] w-full">
@@ -3598,23 +3794,6 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
                         );
                       })}
                     </div>
-
-                    {!isTightHeight && (
-                      <div
-                        data-sq="ctl"
-                        data-sq-border="solid"
-                        style={{ '--cascade-idx': 7, '--cascade-step': '52ms' } as React.CSSProperties}
-                        className="onb-cascade-item onb-cascade-text px-[var(--s3,12px)] py-[clamp(6px,0.9dvh,10px)] bg-white/[0.03] [--sq-stroke:rgba(255,255,255,0.1)] flex flex-wrap items-center justify-between gap-2 t-cap"
-                      >
-                        <span className="text-[var(--text-dark-2,#A99E92)] tabular-nums">
-                          {getBusinessSizeMeta(previewSize).label[langKey]} · {previewRoles.length}{' '}
-                          {isAr ? 'أدوار قياسية:' : isFr ? 'rôles activés :' : 'standard roles:'}
-                        </span>
-                        <span className="text-[#FFF5EE] font-medium truncate max-w-full">
-                          {previewRoles.map((r) => r.label[langKey]).join(' · ')}
-                        </span>
-                      </div>
-                    )}
                   </div>
                 );
               })()}
@@ -3699,209 +3878,155 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
               {/* STEP 6: SPECIFIC BUSINESS DOMAIN & 160+ CATALOG SEARCH        */}
               {/* ------------------------------------------------------------- */}
               {currentStep === 6 && (
-                <div className="flex flex-col gap-[clamp(10px,1.5dvh,16px)] w-full h-full flex-1 min-h-0">
-                  {/* Search Input Box + Sector Filter Chips (Tightly Grouped Filter Toolbar) */}
-                  <div className="flex flex-col gap-[8px] shrink-0">
-                    <div
-                      data-sq="ctl"
-                      data-sq-border="solid"
-                      style={{ '--cascade-idx': 3, '--cascade-step': '46ms' } as React.CSSProperties}
-                      className="onb-cascade-item relative h-[clamp(34px,4.8dvh,40px)] rounded-[var(--r-ctl,12px)] bg-white/[0.05] [--sq-stroke:rgba(255,255,255,0.15)] focus-within:[--sq-stroke:var(--pri)] flex items-center px-[var(--s3,12px)] gap-[var(--s2,8px)] shrink-0"
-                    >
-                      <span className="inline-flex items-center justify-center shrink-0 text-[var(--ob-amber,#E88B38)]"><Search size={20} strokeWidth={1.8} aria-hidden="true" className="pointer-events-none shrink-0" /></span>
-                      <input
-                        type="text"
-                        value={catalogSearchQuery}
-                        onChange={(e) => setCatalogSearchQuery(e.target.value)}
-                        placeholder={
-                          isAr
-                            ? 'ابحث عن نشاطك: صيدلية، عيادة أسنان، مطعم، صالون، وكالة، مقاولات...'
-                            : isFr
-                            ? 'Recherchez votre métier : cabinet dentaire, imprimerie, agence, salle de sport...'
-                            : 'Search trade: dental clinic, bakery, gym, agency, farm, auto repair...'
+                <div className="flex flex-col items-center w-full max-w-[600px] mx-auto gap-[clamp(16px,2.4dvh,24px)]">
+                  <div
+                    data-sq="ctl"
+                    data-sq-border="solid"
+                    style={{ '--cascade-idx': 3, '--cascade-step': '46ms' } as React.CSSProperties}
+                    className="onb-cascade-item relative w-full h-[clamp(50px,6.2dvh,58px)] rounded-[var(--r-ctl,14px)] bg-white/[0.05] [--sq-stroke:rgba(255,255,255,0.15)] focus-within:[--sq-stroke:var(--pri)] flex items-center px-[var(--s4,16px)] gap-[var(--s3,12px)]"
+                  >
+                    <span className="inline-flex items-center justify-center shrink-0 text-[var(--ob-text-muted,#4A3E38)]">
+                      <Search size={20} strokeWidth={1.8} aria-hidden="true" className="pointer-events-none shrink-0" />
+                    </span>
+                    <input
+                      type="text"
+                      value={catalogSearchQuery}
+                      onChange={(e) => {
+                        setCatalogSearchQuery(e.target.value);
+                        if (flowStepError) setFlowStepError(null);
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' && catalogSearchQuery.trim()) {
+                          e.preventDefault();
+                          const query = catalogSearchQuery.trim();
+                          const bestMatch = topTradeMatches[0];
+                          if (bestMatch) {
+                            handleSelectTrade(bestMatch);
+                          } else {
+                            handleSelectTrade({
+                              id: `custom_${Date.now()}`,
+                              category: 'project_milestone',
+                              name: { fr: query, ar: query, en: query },
+                              badge: { fr: 'Sur mesure', ar: 'مخصص', en: 'Custom' },
+                              keywords: [query.toLowerCase()],
+                            });
+                          }
                         }
-                        className="flex-1 min-w-0 bg-transparent border-0 t-body text-[#FAF5F0] placeholder-[var(--ob-text-muted,#CBB6A8)]/60 outline-none"
-                      />
-                      <div className="flex items-center gap-[var(--s2,8px)] shrink-0">
-                        {catalogSearchQuery && (
-                          <button
-                            type="button"
-                            onClick={() => setCatalogSearchQuery('')}
-                            className="text-[var(--ob-text-muted,#CBB6A8)] hover:text-white p-[var(--s1,4px)] t-small cursor-pointer"
-                          >
-                            ✕
-                          </button>
-                        )}
-                        <span className="inline-flex items-center h-[var(--badge-h,22px)] px-[var(--pill-px,10px)] t-small text-[var(--ob-amber,#E88B38)] rounded-full bg-white/[0.08] pointer-events-none tabular-nums">
-                          {filteredCatalogTrades.length} {isAr ? 'نشاط' : isFr ? 'métiers' : 'trades'}
-                        </span>
-                      </div>
-                    </div>
-
-                    {/* Curated Sector Filter Chips (All 16 Verticals, Fluid Scrollable Bar) */}
-                    <div
-                      style={{ '--cascade-idx': 4, '--cascade-step': '46ms' } as React.CSSProperties}
-                      className="onb-cascade-item onb-cascade-text flex items-center gap-[var(--s2,8px)] overflow-x-auto pb-[2px] t-small scrollbar-none shrink-0"
-                    >
-                      {catalogSectors.map((cat) => {
-                        const isFilterActive = selectedCatalogCategoryFilter === cat.id;
-                        return (
-                          <button
-                            key={cat.id}
-                            type="button"
-                            onClick={() => setSelectedCatalogCategoryFilter(cat.id)}
-                            className={`h-[var(--pill-h,24px)] px-[var(--pill-px,10px)] rounded-full whitespace-nowrap transition-colors duration-150 cursor-pointer t-small shrink-0 ${
-                              isFilterActive
-                                ? 'bg-[var(--brand-fill,#C9461F)] text-white shadow-xs'
-                                : 'bg-white/[0.07] text-[var(--ob-text-muted,#CBB6A8)] hover:text-white hover:bg-white/[0.14]'
-                            }`}
-                          >
-                            {isAr ? cat.labelAr : isFr ? cat.labelFr : cat.labelEn}
-                          </button>
-                        );
-                      })}
-                    </div>
+                      }}
+                      placeholder={
+                        isAr
+                          ? 'ابحث عن نشاطك: صيدلية، عيادة أسنان، مطعم، صالون، وكالة، مقاولات...'
+                          : isFr
+                          ? 'Recherchez votre métier : cabinet dentaire, imprimerie, agence, salle de sport...'
+                          : 'Search trade: dental clinic, bakery, gym, agency, farm, auto repair...'
+                      }
+                      className="flex-1 min-w-0 bg-transparent border-0 t-body text-[#FAF5F0] placeholder-[var(--ob-text-muted,#CBB6A8)]/60 outline-none"
+                    />
+                    {catalogSearchQuery && (
+                      <button
+                        type="button"
+                        onClick={() => setCatalogSearchQuery('')}
+                        aria-label={isAr ? 'مسح' : isFr ? 'Effacer' : 'Clear'}
+                        className="text-[var(--ob-text-muted,#CBB6A8)] hover:text-white p-[var(--s1,4px)] t-small cursor-pointer shrink-0"
+                      >
+                        ✕
+                      </button>
+                    )}
                   </div>
 
-                  {/* Coming Soon Specialty Notice Card */}
-                  {comingSoonNoticeTradeId && (() => {
-                    const noticePreset = getTradePresetById(comingSoonNoticeTradeId);
-                    const noticeTrade = FULL_16_VERTICAL_CATALOG.find((t) => t.id === comingSoonNoticeTradeId);
-                    const noticeTitle = noticeTrade
-                      ? (isAr ? noticeTrade.name.ar : isFr ? noticeTrade.name.fr : noticeTrade.name.en)
-                      : comingSoonNoticeTradeId;
-                    const reasonText =
-                      noticePreset.comingSoonReason?.[language] ||
-                      (isAr
-                        ? 'هذا التخصص الطبي سيكون متاحاً قريباً.'
-                        : isFr
-                        ? 'Ce métier spécialisé sera bientôt disponible.'
-                        : 'This specialty trade is coming soon.');
-                    return (
-                      <div
-                        data-testid="coming-soon-notice"
-                        data-sq="ctl"
-                        data-sq-border="solid"
-                        className="p-[var(--s3,12px)] rounded-[var(--r-ctl,12px)] bg-amber-500/10 [--sq-stroke:rgba(245,158,11,0.45)] flex items-start justify-between gap-[var(--s3,12px)] shrink-0"
-                      >
-                        <div className="flex items-start gap-[var(--s2,8px)] min-w-0">
-                          <span className="inline-flex items-center justify-center shrink-0 mt-0.5 text-[var(--warn-fg)]"><Clock size={20} strokeWidth={1.8} aria-hidden="true" className="shrink-0 mt-0.5" /></span>
-                          <div className="flex flex-col gap-[2px] min-w-0">
-                            <div className="t-small font-semibold text-amber-200">
-                              {noticeTitle} — {isAr ? 'قريباً' : isFr ? 'Bientôt disponible' : 'Coming soon'}
-                            </div>
-                            <p className="t-cap text-amber-100/85">{reasonText}</p>
-                            {noticePreset.pendingCapabilities && noticePreset.pendingCapabilities.length > 0 && (
-                              <p className="t-cap text-amber-200/75">
-                                {noticePreset.pendingCapabilities.join(' · ')}
-                              </p>
-                            )}
-                          </div>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => setComingSoonNoticeTradeId(null)}
-                          aria-label={isAr ? 'إغلاق' : isFr ? 'Fermer' : 'Dismiss'}
-                          className="p-[var(--s1,4px)] text-amber-200/75 hover:text-white cursor-pointer shrink-0"
-                        >
-                          <X size={16} strokeWidth={2} aria-hidden="true" />
-                        </button>
-                      </div>
-                    );
-                  })()}
-
-                  {/* Trades Grid Container (Adapts dynamically to available height) */}
-                  <div ref={step6ListRef} data-sq="card" data-sq-border="none" className="overflow-y-auto pe-[var(--s1,4px)] flex-1 min-h-[120px] focus:outline-none scrollbar-thin scrollbar-thumb-white/20 scrollbar-track-transparent hover:scrollbar-thumb-white/30">
-                    {filteredCatalogTrades.length > 0 ? (
-                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-[var(--s2,8px)]">
-                        {filteredCatalogTrades.map((trade, idx) => {
+                  {/* Appear only once user types: 1 up to 3 closest matching trade cards */}
+                  {catalogSearchQuery.trim().length > 0 && (
+                    <div className="flex flex-col gap-[clamp(10px,1.4dvh,14px)] w-full">
+                      {topTradeMatches.length > 0 ? (
+                        topTradeMatches.map((trade, idx) => {
                           const isSelected = selectedTradeId === trade.id;
-                          const comingSoon = isTradeComingSoon(trade.id);
                           const title = isAr ? trade.name.ar : isFr ? trade.name.fr : trade.name.en;
                           const badgeText = isAr ? trade.badge.ar : isFr ? trade.badge.fr : trade.badge.en;
-                          const comingSoonLabel = isAr ? 'قريباً' : isFr ? 'Bientôt' : 'Coming soon';
                           return (
                             <button
                               key={trade.id}
                               type="button"
                               data-trade-id={trade.id}
-                              data-availability={comingSoon ? 'coming_soon' : 'ready'}
-                              aria-disabled={comingSoon}
+                              data-sq="card"
+                              data-sq-border="solid"
                               onClick={() => handleSelectTrade(trade)}
-                              style={idx < 21 ? ({ '--cascade-idx': idx + 5, '--cascade-step': '24ms' } as React.CSSProperties) : undefined}
-                              className={`${idx < 21 ? 'onb-cascade-item ' : ''}flex items-center justify-between gap-[var(--s2,8px)] p-[var(--s2,8px)] rounded-[12px] border text-start transition-[background-color,border-color,transform] duration-150 ease-out cursor-pointer group hover:scale-[1.015] active:scale-[0.98] min-h-[44px] [content-visibility:auto] [contain-intrinsic-size:auto_58px] ${
+                              style={{ '--cascade-idx': idx, '--cascade-step': '38ms' } as React.CSSProperties}
+                              className={`onb-cascade-item w-full flex items-center justify-between gap-[var(--s3,12px)] px-[clamp(16px,2vw,20px)] py-[clamp(13px,1.8dvh,16px)] rounded-[var(--r-card,16px)] text-start transition-[background-color,border-color,transform] duration-150 ease-out cursor-pointer group active:scale-[0.99] ${
                                 isSelected
-                                  ? 'bg-[var(--ob-inner-selected-bg)] border-[var(--ob-inner-selected-border)]'
-                                  : comingSoon
-                                  ? 'bg-white/[0.025] border-amber-500/25 opacity-85 hover:bg-amber-500/[0.08]'
-                                  : 'bg-white/[0.04] border-white/[0.08] hover:border-white/25 hover:bg-white/[0.07]'
+                                  ? 'bg-[var(--ob-inner-selected-bg)] [--sq-stroke:var(--ob-inner-selected-border)]'
+                                  : 'bg-white/[0.04] [--sq-stroke:rgba(255,255,255,0.1)] hover:[--sq-stroke:rgba(255,255,255,0.26)] hover:bg-white/[0.07]'
                               }`}
                             >
-                              <div className="flex flex-col gap-[var(--name-sub-gap,2px)] min-w-0">
-                                <span className="t-small font-semibold truncate transition-colors text-white/95">
+                              <div className="flex flex-col gap-[3px] min-w-0">
+                                <span className="t-label font-semibold text-[#FFF5EE] truncate">
                                   {title}
                                 </span>
-                                {comingSoon && (
-                                  <span className="t-cap text-amber-300/95 font-medium truncate">
-                                    {comingSoonLabel}
-                                  </span>
-                                )}
+                                <span className="t-cap text-[var(--ob-text-muted,#CBB6A8)] truncate">
+                                  {badgeText}
+                                </span>
                               </div>
                               <div
-                                className={`w-[20px] h-[20px] rounded-[6px] flex items-center justify-center shrink-0 transition-colors ${
+                                className={`w-[24px] h-[24px] rounded-full flex items-center justify-center shrink-0 transition-colors ${
                                   isSelected
                                     ? 'bg-[var(--ob-text-heading)] text-[var(--ob-inner-bg)]'
-                                    : comingSoon
-                                    ? 'bg-amber-500/20 text-amber-300'
-                                    : 'border border-[rgba(20,17,15,0.2)] bg-white/80 group-hover:border-[rgba(20,17,15,0.38)]'
+                                    : 'bg-white/[0.06] text-[var(--ob-text-muted,#CBB6A8)] group-hover:text-[var(--ob-text-heading)]'
                                 }`}
                               >
-                                {isSelected && <Check size={12} strokeWidth={2.8} aria-hidden="true" />}
-                                {!isSelected && comingSoon && <span className="inline-flex items-center justify-center shrink-0 text-[var(--warn-fg)]"><Clock size={12} strokeWidth={2.2} aria-hidden="true" /></span>}
+                                {isSelected ? (
+                                  <Check size={14} strokeWidth={2.6} aria-hidden="true" />
+                                ) : (
+                                  <ArrowRight
+                                    size={14}
+                                    strokeWidth={2}
+                                    aria-hidden="true"
+                                    className={isAr ? 'rotate-180' : ''}
+                                  />
+                                )}
                               </div>
                             </button>
                           );
-                        })}
-                      </div>
-                    ) : (
-                      /* Empty state fallback with option to use custom trade */
-                      <div
-                        data-sq="empty"
-                        data-sq-border="dashed"
-                        className="px-[var(--empty-pad-x,16px)] py-[var(--empty-pad-y,14px)] text-center bg-white/[0.02] [--sq-stroke:rgba(255,255,255,0.16)] flex flex-col items-center justify-center gap-[var(--s3,12px)]"
-                      >
-                        <p className="t-body text-[var(--text-dark-2,#A99E92)]">
-                          {isAr
-                            ? `لم يتم العثور على أي نشاط مطابق لـ « ${catalogSearchQuery} »`
-                            : isFr
-                            ? `Aucun métier standard trouvé pour « ${catalogSearchQuery} »`
-                            : `No standard trade found matching "${catalogSearchQuery}"`}
-                        </p>
+                        })
+                      ) : (
                         <button
                           type="button"
-                          data-sq="ctl-sm"
-                          data-sq-border="none"
+                          data-sq="card"
+                          data-sq-border="solid"
                           onClick={() => {
-                            const customTrade: CatalogBusinessTrade = {
+                            const query = catalogSearchQuery.trim();
+                            handleSelectTrade({
                               id: `custom_${Date.now()}`,
                               category: 'project_milestone',
-                              name: { fr: catalogSearchQuery, ar: catalogSearchQuery, en: catalogSearchQuery },
+                              name: { fr: query, ar: query, en: query },
                               badge: { fr: 'Sur mesure', ar: 'مخصص', en: 'Custom' },
-                              keywords: [catalogSearchQuery.toLowerCase()],
-                            };
-                            handleSelectTrade(customTrade);
+                              keywords: [query.toLowerCase()],
+                            });
                           }}
-                          className="h-[var(--btn-sm-h,32px)] px-[var(--btn-sm-px,12px)] bg-[var(--brand-fill,#C9461F)] text-white t-btn hover:opacity-95 transition-opacity cursor-pointer"
+                          className="onb-cascade-item w-full flex items-center justify-between gap-[var(--s3,12px)] px-[clamp(16px,2vw,20px)] py-[clamp(13px,1.8dvh,16px)] rounded-[var(--r-card,16px)] text-start bg-white/[0.04] [--sq-stroke:rgba(255,255,255,0.12)] hover:[--sq-stroke:rgba(255,255,255,0.28)] hover:bg-white/[0.07] transition-[background-color,border-color,transform] duration-150 ease-out cursor-pointer group active:scale-[0.99]"
                         >
-                          {isAr
-                            ? `متابعة باستخدام "${catalogSearchQuery}" كنشاط رئيسي`
-                            : isFr
-                            ? `Continuer avec « ${catalogSearchQuery} » comme activité`
-                            : `Continue with "${catalogSearchQuery}" as custom trade`}
+                          <div className="flex flex-col gap-[3px] min-w-0">
+                            <span className="t-label font-semibold text-[#FFF5EE] truncate">
+                              {catalogSearchQuery.trim()}
+                            </span>
+                            <span className="t-cap text-[var(--ob-text-muted,#CBB6A8)] truncate">
+                              {isAr
+                                ? 'متابعة بهذا النشاط المخصص'
+                                : isFr
+                                ? 'Continuer avec cette activité personnalisée'
+                                : 'Continue with this custom trade'}
+                            </span>
+                          </div>
+                          <div className="w-[24px] h-[24px] rounded-full flex items-center justify-center shrink-0 bg-white/[0.06] text-[var(--ob-text-muted,#CBB6A8)] group-hover:text-[var(--ob-text-heading)]">
+                            <ArrowRight
+                              size={14}
+                              strokeWidth={2}
+                              aria-hidden="true"
+                              className={isAr ? 'rotate-180' : ''}
+                            />
+                          </div>
                         </button>
-                      </div>
-                    )}
-                  </div>
+                      )}
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -4013,7 +4138,7 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
                           ) : isRecommended ? (
                             <span
                               data-testid={`cat-suggested-${cat}`}
-                              className="inline-flex items-center gap-1 t-cap font-semibold text-[var(--ob-accent-fg)] shrink-0"
+                              className="inline-flex items-center gap-1 t-cap font-semibold text-[var(--ob-text-muted)] shrink-0"
                             >
                               <Sparkles size={12} strokeWidth={2} aria-hidden="true" />
                               <span>
@@ -4035,180 +4160,76 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
               {/* ------------------------------------------------------------- */}
               {/* STAGE 09: OBLIGATORY — BUSINESS INFO FORM (ZERO TVA)          */}
               {/* ------------------------------------------------------------- */}
-              {currentStep === 9 && (() => {
-                const langKey = (isAr ? 'ar' : isFr ? 'fr' : 'en') as 'en' | 'fr' | 'ar';
-                const effectiveSize: BusinessSize =
-                  (teamScale as BusinessSize | null) ||
-                  (activeCategory === 'freelance_solo' ? 'solo' : 'small');
-                const unlockedRoles = getStandardRolesForCategorySize(activeCategory, effectiveSize);
-
-                return (
-                  <div className="flex flex-col gap-[clamp(12px,1.8dvh,18px)] w-full max-w-[780px] mx-auto">
-                    {/* Selected Category Context Strip */}
+              {currentStep === 9 && (
+                <div className="flex flex-col gap-[clamp(14px,2dvh,20px)] w-full max-w-[680px] mx-auto">
+                  {/* Inline Validation Error Banner */}
+                  {stage9Error && (
                     <div
+                      role="alert"
+                      data-testid="onb-step-9-error"
                       data-sq="ctl"
                       data-sq-border="solid"
-                      style={{ '--cascade-idx': 3, '--cascade-step': '46ms' } as React.CSSProperties}
-                      className="onb-cascade-item p-[var(--s3,12px)] rounded-[var(--r-ctl,12px)] bg-white/[0.055] [--sq-stroke:rgba(255,255,255,0.12)] flex items-center justify-between gap-[var(--s3,12px)]"
+                      className="px-[var(--s3,12px)] py-[var(--s2,8px)] rounded-[var(--r-ctl,12px)] bg-[var(--danger-bg)] text-[var(--danger-fg)] [--sq-stroke:var(--danger-bdr)] t-small font-medium flex items-center gap-[var(--s2,8px)]"
                     >
-                      <div className="flex items-center gap-[var(--s3,12px)] min-w-0">
-                        <div className="w-[38px] h-[38px] rounded-[var(--r-tile,12px)] overflow-hidden shrink-0">
-                          <V7NativeEmblem
-                            emblemKey={`cat_${activeCategory}`}
-                            category={activeCategory}
-                            compact
-                          />
-                        </div>
-                        <div className="min-w-0 flex flex-col gap-[2px]">
-                          <span className="t-small font-semibold text-[var(--brand-on-dark,#FF8F63)] truncate">
-                            {isAr ? 'القطاع المختار' : isFr ? 'Secteur sélectionné' : 'Selected vertical'}
-                          </span>
-                          <span className="t-label font-semibold text-[#FAF5F0] truncate">
-                            {activeCategoryTitle}
-                          </span>
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        data-sq="ctl-sm"
-                        data-sq-border="solid"
-                        onClick={() => goToStepImmediate(8)}
-                        className="h-[var(--btn-sm-h,32px)] px-[var(--btn-sm-px,12px)] rounded-[var(--r-ctl-sm,10px)] bg-white/[0.06] hover:bg-white/[0.12] [--sq-stroke:rgba(255,255,255,0.14)] t-small font-semibold text-[#FAF5F0] shrink-0 transition-colors cursor-pointer"
-                      >
-                        {isAr ? 'تغيير القطاع' : isFr ? 'Changer' : 'Change'}
-                      </button>
+                      <AlertCircle size={16} strokeWidth={2} aria-hidden="true" className="shrink-0" />
+                      <span>{stage9Error}</span>
                     </div>
+                  )}
 
-                    {/* Inline Validation Error Banner */}
-                    {stage9Error && (
-                      <div
-                        role="alert"
-                        data-testid="onb-step-9-error"
-                        data-sq="ctl"
-                        data-sq-border="solid"
-                        className="px-[var(--s3,12px)] py-[var(--s2,8px)] rounded-[var(--r-ctl,12px)] bg-[var(--danger-bg)] text-[var(--danger-fg)] [--sq-stroke:var(--danger-bdr)] t-small font-medium flex items-center gap-[var(--s2,8px)]"
-                      >
-                        <AlertCircle size={16} strokeWidth={2} aria-hidden="true" className="shrink-0" />
-                        <span>{stage9Error}</span>
-                      </div>
-                    )}
+                  {/* Clean Balanced 2x2 Business Identity Form */}
+                  <div
+                    style={{ '--cascade-idx': 3, '--cascade-step': '46ms' } as React.CSSProperties}
+                    className="onb-cascade-item grid grid-cols-1 sm:grid-cols-2 gap-[clamp(14px,2dvh,20px)] w-full"
+                  >
+                    <LabelInput
+                      field="workspaceName"
+                      label={isAr ? 'اسم المؤسسة / مساحة العمل *' : isFr ? "Nom de l'entreprise *" : 'Business / Workspace Name *'}
+                      value={workspaceName}
+                      onChange={(val) => {
+                        setWorkspaceName(String(val));
+                        if (stage9Error) setStage9Error(null);
+                      }}
+                      prefix={<span className="inline-flex items-center justify-center shrink-0 text-[var(--ob-text-muted,#4A3E38)]"><Building2 size={20} strokeWidth={1.8} aria-hidden="true" /></span>}
+                      height={isCompactHeight ? 42 : 48}
+                      corner={12}
+                    />
 
-                    {/* Business Identity Inputs (Name, Phone, Address, 58 Wilayas) */}
-                    <div className="flex flex-col gap-[var(--s3,12px)] w-full">
-                      <div
-                        style={{ '--cascade-idx': 4, '--cascade-step': '46ms' } as React.CSSProperties}
-                        className="onb-cascade-item grid grid-cols-1 sm:grid-cols-2 gap-[var(--ob-grid-gap)]"
-                      >
-                        <LabelInput
-                          field="workspaceName"
-                          label={isAr ? 'اسم المؤسسة / مساحة العمل *' : isFr ? "Nom de l'entreprise *" : 'Business / Workspace Name *'}
-                          value={workspaceName}
-                          onChange={(val) => {
-                            setWorkspaceName(String(val));
-                            if (stage9Error) setStage9Error(null);
-                          }}
-                          prefix={<span className="inline-flex items-center justify-center shrink-0 text-[var(--ob-amber,#E88B38)]"><Building2 size={20} strokeWidth={1.8} aria-hidden="true" /></span>}
-                          height={isCompactHeight ? 38 : 42}
-                          corner={12}
-                        />
+                    <LabelInput
+                      field="phone"
+                      type="tel"
+                      label={isAr ? 'رقم هاتف الاتصال *' : isFr ? 'Téléphone de contact *' : 'Contact Phone *'}
+                      value={phone}
+                      onChange={(val) => {
+                        setPhone(String(val));
+                        if (stage9Error) setStage9Error(null);
+                      }}
+                      prefix={<span className="inline-flex items-center justify-center shrink-0 text-[var(--ob-text-muted,#4A3E38)]"><Phone size={20} strokeWidth={1.8} aria-hidden="true" /></span>}
+                      height={isCompactHeight ? 42 : 48}
+                      corner={12}
+                    />
 
-                        <LabelInput
-                          field="phone"
-                          type="tel"
-                          label={isAr ? 'رقم هاتف الاتصال *' : isFr ? 'Téléphone de contact *' : 'Contact Phone *'}
-                          value={phone}
-                          onChange={(val) => {
-                            setPhone(String(val));
-                            if (stage9Error) setStage9Error(null);
-                          }}
-                          prefix={<span className="inline-flex items-center justify-center shrink-0 text-[var(--ob-amber,#E88B38)]"><Phone size={20} strokeWidth={1.8} aria-hidden="true" /></span>}
-                          height={isCompactHeight ? 38 : 42}
-                          corner={12}
-                        />
-                      </div>
+                    <LabelInput
+                      field="branchAddress"
+                      label={isAr ? 'عنوان الفرع الرئيسي' : isFr ? 'Adresse du siège / établissement' : 'Business Address'}
+                      value={branchAddress}
+                      onChange={(val) => setBranchAddress(String(val))}
+                      prefix={<span className="inline-flex items-center justify-center shrink-0 text-[var(--ob-text-muted,#4A3E38)]"><MapPin size={20} strokeWidth={1.8} aria-hidden="true" /></span>}
+                      height={isCompactHeight ? 42 : 48}
+                      corner={12}
+                    />
 
-                      <div
-                        style={{ '--cascade-idx': 5, '--cascade-step': '46ms' } as React.CSSProperties}
-                        className="onb-cascade-item grid grid-cols-1 md:grid-cols-[1fr_240px] gap-[var(--ob-grid-gap)] items-center"
-                      >
-                        <LabelInput
-                          field="branchAddress"
-                          label={isAr ? 'عنوان الفرع الرئيسي' : isFr ? 'Adresse du siège / établissement' : 'Business Address'}
-                          value={branchAddress}
-                          onChange={(val) => setBranchAddress(String(val))}
-                          prefix={<span className="inline-flex items-center justify-center shrink-0 text-[var(--ob-amber,#E88B38)]"><MapPin size={20} strokeWidth={1.8} aria-hidden="true" /></span>}
-                          height={isCompactHeight ? 38 : 42}
-                          corner={12}
-                        />
-                        <LabelSelect
-                          field="wilayaCode"
-                          label={isAr ? 'الولاية' : 'Wilaya'}
-                          value={wilayaCode}
-                          onChange={setWilayaCode}
-                          height={isCompactHeight ? 38 : 42}
-                          corner={12}
-                          options={wilayaOptions}
-                        />
-                      </div>
-                    </div>
-
-                    {/* Business Size Selector (4 Tiers from BUSINESS_SIZE_TIERS + Unlocked Roles Preview) */}
-                    <div className="flex flex-col gap-[var(--s2,8px)] w-full">
-                      <div
-                        style={{ '--cascade-idx': 6, '--cascade-step': '46ms' } as React.CSSProperties}
-                        className="onb-cascade-item onb-cascade-text flex flex-wrap items-center justify-between gap-2"
-                      >
-                        <span className="t-small font-semibold text-[#FAF5F0]">
-                          {isAr ? 'حجم المؤسسة والفريق' : isFr ? 'Taille de l’entreprise' : 'Business size & team'}
-                        </span>
-                        <span className="t-cap text-[var(--ob-text-muted,#CBB6A8)] tabular-nums">
-                          {getBusinessSizeMeta(effectiveSize).label[langKey]} · {unlockedRoles.length}{' '}
-                          {isAr ? 'أدوار مفعّلة' : isFr ? 'rôles configurés' : 'roles configured'}
-                        </span>
-                      </div>
-
-                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-[var(--s2,8px)]">
-                        {BUSINESS_SIZE_TIERS.map((tier, tierIdx) => {
-                          const isSizeActive = effectiveSize === tier.id;
-                          return (
-                            <button
-                              key={tier.id}
-                              type="button"
-                              data-testid={`stage9-size-${tier.id}`}
-                              data-sq="card"
-                              data-sq-border="solid"
-                              onClick={() => setTeamScale(tier.id)}
-                              style={{ '--cascade-idx': 7 + tierIdx, '--cascade-step': '42ms' } as React.CSSProperties}
-                              className={`onb-cascade-item p-[var(--s3,12px)] rounded-[var(--r-card,16px)] text-start flex flex-col gap-[2px] transition-[background-color,border-color,color,transform] duration-200 cursor-pointer hover:scale-[1.01] ${
-                                isSizeActive
-                                  ? 'bg-[var(--ob-inner-selected-bg)] [--sq-stroke:var(--ob-inner-selected-border)] text-[#FAF5F0]'
-                                  : 'bg-white/[0.04] [--sq-stroke:rgba(255,255,255,0.1)] text-[var(--ob-text-muted,#CBB6A8)] hover:bg-white/[0.07] hover:text-white'
-                              }`}
-                            >
-                              <div className="flex items-center justify-between gap-1">
-                                <span className="t-small font-semibold text-[#FAF5F0]">
-                                  {tier.label[langKey]}
-                                </span>
-                                {isSizeActive && <Check size={14} strokeWidth={2.4} aria-hidden="true" className="text-[var(--ob-text-heading)] shrink-0" />}
-                              </div>
-                              <span className="t-cap tabular-nums opacity-85">
-                                {tier.headcountRange[langKey]}
-                              </span>
-                            </button>
-                          );
-                        })}
-                      </div>
-
-                      <p
-                        style={{ '--cascade-idx': 11, '--cascade-step': '42ms' } as React.CSSProperties}
-                        className="onb-cascade-item onb-cascade-text t-cap text-[var(--ob-text-dim,#BFA395)] truncate"
-                      >
-                        {unlockedRoles.map((r) => r.label[langKey]).join(' · ')}
-                      </p>
-                    </div>
+                    <LabelSelect
+                      field="wilayaCode"
+                      label={isAr ? 'الولاية' : 'Wilaya'}
+                      value={wilayaCode}
+                      onChange={setWilayaCode}
+                      height={isCompactHeight ? 42 : 48}
+                      corner={12}
+                      options={wilayaOptions}
+                    />
                   </div>
-                );
-              })()}
+                </div>
+              )}
 
               {/* ------------------------------------------------------------- */}
               {/* STAGE 10: OBLIGATORY — FORFAIT PARITY + 14D TRIAL + FREE WEB   */}
@@ -4320,31 +4341,6 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
 
                 return (
                   <div data-testid="onb-forfait-step" className="flex flex-col gap-[clamp(14px,2dvh,22px)] w-full pb-2">
-                    {/* Trust & Local Payment Rails Strip */}
-                    <div
-                      style={{ '--cascade-idx': 3, '--cascade-step': '44ms' } as React.CSSProperties}
-                      className="onb-cascade-item onb-cascade-text flex flex-wrap items-center justify-center sm:justify-between gap-x-5 gap-y-2 px-[var(--s3,12px)] py-[var(--s2,8px)] rounded-[var(--r-ctl,12px)] bg-white/[0.04] border border-white/[0.08] t-cap text-[#FAF5F0]"
-                    >
-                      <span className="inline-flex items-center gap-1.5">
-                        <ShieldCheck size={15} strokeWidth={2} aria-hidden="true" className="text-emerald-300 shrink-0" />
-                        <span>{guaranteeText}</span>
-                      </span>
-                      <span className="inline-flex items-center gap-1.5">
-                        <Globe size={15} strokeWidth={2} aria-hidden="true" className="text-[var(--brand-on-dark,#FF8F63)] shrink-0" />
-                        <span>
-                          {isAr
-                            ? 'موقع ويب لكل فرع مشمول'
-                            : isFr
-                            ? 'Site web par succursale inclus'
-                            : 'Website for every branch included'}
-                        </span>
-                      </span>
-                      <span className="inline-flex items-center gap-1.5 text-[var(--ob-text-muted,#D9BEB0)]">
-                        <KeyRound size={15} strokeWidth={2} aria-hidden="true" className="text-sky-300 shrink-0" />
-                        <span>{LICENSING_CONFIG.paymentRailsSummary[language]}</span>
-                      </span>
-                    </div>
-
                     {/* Top Row: Billing Cycle Pill Switcher & Optional License Key Toggle + Contextual Anchor */}
                     <div
                       style={{ '--cascade-idx': 4, '--cascade-step': '44ms' } as React.CSSProperties}
@@ -4387,7 +4383,7 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
                           onClick={() => setShowLicenseKeyPanel((v) => !v)}
                           className="h-[36px] px-[14px] rounded-[12px] bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.12] t-small font-semibold text-[#FAF5F0] inline-flex items-center gap-2 transition-colors cursor-pointer"
                         >
-                          <KeyRound size={15} strokeWidth={2} aria-hidden="true" className="text-[var(--brand-on-dark,#FF8F63)]" />
+                          <KeyRound size={15} strokeWidth={2} aria-hidden="true" className="text-[var(--ob-text-muted)] shrink-0" />
                           <span>
                             {isAr
                               ? 'لدي مفتاح ترخيص'
@@ -4445,7 +4441,7 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
                     {appliedVoucherCode && appliedVoucherTier && (
                       <div className="px-3 py-2 rounded-[10px] bg-emerald-500/15 border border-emerald-400/35 text-emerald-200 t-small font-medium flex items-center justify-between gap-2">
                         <div className="flex items-center gap-2 min-w-0">
-                          <CheckCircle2 size={16} strokeWidth={2} aria-hidden="true" className="text-emerald-300 shrink-0" />
+                          <CheckCircle2 size={16} strokeWidth={2} aria-hidden="true" className="shrink-0" />
                           <span className="truncate">
                             {isAr
                               ? `مفتاح ${TIER_CATALOG_SPECS[appliedVoucherTier].name} جاهز للتفعيل عند الدخول`
@@ -4536,7 +4532,7 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
                                     <Check size={14} strokeWidth={2.4} aria-hidden="true" />
                                   </span>
                                 ) : spec.isRecommended ? (
-                                  <span className="inline-flex items-center gap-1 t-cap font-semibold text-[var(--brand-on-dark,#FF8F63)] shrink-0">
+                                  <span className="inline-flex items-center gap-1 t-cap font-semibold text-[var(--ob-text-muted)] shrink-0">
                                     <Sparkles size={12} strokeWidth={2} aria-hidden="true" />
                                     <span>{isAr ? 'الأنسب' : isFr ? 'Populaire' : 'Popular'}</span>
                                   </span>
@@ -4655,7 +4651,7 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
                             <ul className="pt-[var(--s2,8px)] border-t border-white/[0.08] flex flex-col gap-[6px]">
                               {spec.unlockBullets[langKey].map((bullet, bIdx) => (
                                 <li key={bIdx} className="flex items-start gap-2 t-cap text-[#E9DDD5]/90 leading-snug">
-                                  <Check size={13} strokeWidth={2.4} aria-hidden="true" className="text-[var(--brand-on-dark,#FF8F63)] shrink-0 mt-0.5" />
+                                  <Check size={13} strokeWidth={2.4} aria-hidden="true" className="text-[var(--ob-text-muted)] shrink-0 mt-0.5" />
                                   <span>{bullet}</span>
                                 </li>
                               ))}
@@ -4678,7 +4674,7 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
                                 className="w-full h-[32px] px-2.5 rounded-[9px] bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.1] text-[#FAF5F0] t-cap font-semibold inline-flex items-center justify-between gap-2 transition-colors cursor-pointer"
                               >
                                 <span className="inline-flex items-center gap-1.5 truncate">
-                                  <MessageCircle size={13} strokeWidth={2} aria-hidden="true" className="text-[var(--brand-on-dark,#FF8F63)] shrink-0" />
+                                  <MessageCircle size={13} strokeWidth={2} aria-hidden="true" className="text-[var(--ob-text-muted)] shrink-0" />
                                   <span className="truncate">
                                     {isAr ? 'اطلب مفتاح ترخيص' : isFr ? 'Demander une clé' : 'Ask for a license key'}
                                   </span>
@@ -4750,7 +4746,7 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
                                         className="h-[30px] px-2 rounded-[8px] bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.1] text-[#FAF5F0] t-cap font-medium flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                                       >
                                         {isCopied ? (
-                                          <Check size={12} strokeWidth={2} aria-hidden="true" className="text-emerald-300" />
+                                          <Check size={12} strokeWidth={2} aria-hidden="true" />
                                         ) : (
                                           <Copy size={12} strokeWidth={2} aria-hidden="true" />
                                         )}
@@ -4779,7 +4775,7 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
                       className="onb-cascade-item w-full p-[var(--s4,16px)] rounded-[var(--r-ctl,12px)] bg-white/[0.045] [--sq-stroke:rgba(255,255,255,0.12)] flex flex-col sm:flex-row items-start sm:items-center justify-between gap-[var(--s3,12px)]"
                     >
                       <div className="flex items-center gap-[var(--s3,12px)] min-w-0">
-                        <div className="w-[40px] h-[40px] rounded-[12px] bg-[var(--brand-on-dark,#FF8F63)]/15 text-[var(--brand-on-dark,#FF8F63)] flex items-center justify-center shrink-0">
+                        <div className="w-[40px] h-[40px] rounded-[12px] bg-[var(--ob-inner-bg-elevated)] text-[var(--ob-text-heading)] flex items-center justify-center shrink-0">
                           <Sparkles size={19} strokeWidth={2} aria-hidden="true" />
                         </div>
                         <div className="flex flex-col gap-0.5 min-w-0">
@@ -5005,10 +5001,8 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
                     className="w-full max-w-[960px] mx-auto flex flex-col items-center gap-[clamp(12px,1.8dvh,20px)] py-1"
                   >
                     <div
-                      data-sq="card"
-                      data-sq-border="solid"
                       style={{ '--cascade-idx': 3, '--cascade-step': '44ms' } as React.CSSProperties}
-                      className="onb-cascade-item w-full p-[clamp(14px,2.2vw,24px)] rounded-[24px] bg-white/[0.06] [--sq-stroke:rgba(255,255,255,0.14)] flex flex-col items-center gap-[clamp(12px,1.8dvh,18px)] shadow-[0_24px_64px_rgba(0,0,0,0.45)]"
+                      className="onb-cascade-item w-full"
                     >
                       {/* Live Theme Mode (Dark / Light / Auto) & 12-Palette Selector */}
                       <OnboardingAppearanceStep
@@ -5029,78 +5023,6 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
                           })
                         }
                       />
-
-                      <div className="w-full h-px bg-white/[0.08]" aria-hidden="true" />
-
-                      {/* Compact 4-Tile Workspace Calibration Summary Strip */}
-                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-[var(--s2,8px)] w-full text-start tabular-nums">
-                        <div
-                          data-sq="ctl-sm"
-                          data-sq-border="solid"
-                          className="px-3 py-2 rounded-[12px] bg-white/[0.04] [--sq-stroke:rgba(255,255,255,0.09)] flex items-center gap-2.5 min-w-0"
-                        >
-                          <div
-                            data-sq="tile"
-                            data-sq-border="solid"
-                            className="w-8 h-8 rounded-[9px] overflow-hidden [--sq-stroke:rgba(255,255,255,0.2)] shrink-0"
-                          >
-                            <V7NativeEmblem
-                              emblemKey={`cat_${activeCategory}`}
-                              category={activeCategory}
-                            />
-                          </div>
-                          <div className="min-w-0 flex flex-col">
-                            <span className="text-[11px] text-[var(--ob-text-dim,#BFA395)] truncate">
-                              {isAr ? 'مساحة العمل' : isFr ? 'Établissement' : 'Workspace'}
-                            </span>
-                            <span className="t-small font-semibold text-[#FFF5EE] truncate leading-tight">
-                              {workspaceName.trim() || activeCategoryTitle}
-                            </span>
-                          </div>
-                        </div>
-
-                        <div
-                          data-sq="ctl-sm"
-                          data-sq-border="solid"
-                          className="px-3 py-2 rounded-[12px] bg-white/[0.04] [--sq-stroke:rgba(255,255,255,0.09)] flex flex-col justify-center min-w-0"
-                        >
-                          <span className="inline-flex items-center gap-1 text-[11px] text-[var(--ob-text-dim,#BFA395)]">
-                            <Layers size={12} strokeWidth={2} aria-hidden="true" className="text-[var(--brand-on-dark,#FF8F63)] shrink-0" />
-                            <span className="truncate">{isAr ? 'الوحدات المفعلة' : isFr ? 'Modules actifs' : 'Modules ready'}</span>
-                          </span>
-                          <span className="t-small font-semibold text-[#FFF5EE] truncate leading-tight">
-                            {unlockedModulesCount} {isAr ? 'وحدة' : isFr ? 'modules' : 'modules'} · {selectedWilayaLabel}
-                          </span>
-                        </div>
-
-                        <div
-                          data-sq="ctl-sm"
-                          data-sq-border="solid"
-                          className="px-3 py-2 rounded-[12px] bg-white/[0.04] [--sq-stroke:rgba(255,255,255,0.09)] flex flex-col justify-center min-w-0"
-                        >
-                          <span className="inline-flex items-center gap-1 text-[11px] text-[var(--ob-text-dim,#BFA395)]">
-                            <Users size={12} strokeWidth={2} aria-hidden="true" className="text-[var(--brand-on-dark,#FF8F63)] shrink-0" />
-                            <span className="truncate">{isAr ? 'أدوار الفريق' : isFr ? 'Équipe & RBAC' : 'Team roles'}</span>
-                          </span>
-                          <span className="t-small font-semibold text-[#FFF5EE] truncate leading-tight">
-                            {unlockedRolesCount} {isAr ? 'أدوار' : isFr ? 'rôles' : 'roles'} · {getBusinessSizeMeta(effectiveTeamSize).label[isAr ? 'ar' : isFr ? 'fr' : 'en']}
-                          </span>
-                        </div>
-
-                        <div
-                          data-sq="ctl-sm"
-                          data-sq-border="solid"
-                          className="px-3 py-2 rounded-[12px] bg-[var(--brand-on-dark,#FF8F63)]/10 [--sq-stroke:rgba(255,143,99,0.28)] flex flex-col justify-center min-w-0"
-                        >
-                          <span className="inline-flex items-center gap-1 text-[11px] text-[var(--brand-on-dark,#FF8F63)] font-semibold">
-                            <Sparkles size={12} strokeWidth={2} aria-hidden="true" className="shrink-0" />
-                            <span className="truncate">{isAr ? 'الصيغة المختارة' : isFr ? 'Formule prête' : 'Plan ready'}</span>
-                          </span>
-                          <span className="t-small font-semibold text-[#FFF5EE] truncate leading-tight">
-                            {launchPlanSummary}
-                          </span>
-                        </div>
-                      </div>
                     </div>
                   </div>
                 );
@@ -5113,16 +5035,19 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
           </div>
         </main>
 
-        {/* Universal Branded Scroll Jump Pill for Onboarding Lists (Step 6 trades, Step 8 categories, Step 10 plans) */}
-        {!isAuthStage && !isLanguageStage && !isPasswordStage && (
-          <ScrollJumpPill
-            key={currentStep === 6 ? 'onb-jump-step6' : `onb-jump-step-${currentStep}`}
-            containerRef={currentStep === 6 ? step6ListRef : mainScrollRef}
-            overflowThreshold={40}
-            bottomThreshold={140}
-            className={currentStep === 8 || currentStep === 11 ? '!bottom-[72px] z-30' : '!bottom-[68px] z-30'}
-          />
-        )}
+        {/* Universal Branded Scroll Jump Pill — only on long scrollable onboarding steps (Step 8 categories, Step 10 plans) */}
+        {!isAuthStage &&
+          !isLanguageStage &&
+          !isPasswordStage &&
+          (currentStep === 8 || currentStep === 10) && (
+            <ScrollJumpPill
+              key={`onb-jump-step-${currentStep}`}
+              containerRef={mainScrollRef}
+              overflowThreshold={120}
+              bottomThreshold={140}
+              className={currentStep === 8 ? '!bottom-[72px] z-30' : '!bottom-[68px] z-30'}
+            />
+          )}
 
         {/* Floating Individual Buttons (Language & Steps 1..11) */}
         {renderFloatingBottomNavigation()}

@@ -166,7 +166,7 @@ export const OnboardingPasswordStep: React.FC<OnboardingPasswordStepProps> = ({
           <ShieldCheck
             size={18}
             strokeWidth={2}
-            className="text-[var(--ob-amber)] shrink-0 mt-[2px]"
+            className="text-[var(--ob-text-muted)] shrink-0 mt-[2px]"
             aria-hidden="true"
           />
           <p className="t-cap text-[var(--ob-text-muted)] leading-relaxed">
@@ -231,7 +231,7 @@ export const OnboardingPasswordStep: React.FC<OnboardingPasswordStepProps> = ({
             <div className="flex flex-wrap gap-x-[12px] gap-y-[4px] t-cap">
               <span
                 className={`inline-flex items-center gap-[4px] ${
-                  strength.checks.minLength ? 'text-emerald-400' : 'text-[var(--ob-text-dim,#BFA395)]'
+                  strength.checks.minLength ? 'text-[var(--ob-text-heading)] font-medium' : 'text-[var(--ob-text-dim,#BFA395)]'
                 }`}
               >
                 <Check size={12} strokeWidth={2.5} aria-hidden="true" />
@@ -239,7 +239,7 @@ export const OnboardingPasswordStep: React.FC<OnboardingPasswordStepProps> = ({
               </span>
               <span
                 className={`inline-flex items-center gap-[4px] ${
-                  hasLettersAndDigits ? 'text-emerald-400' : 'text-[var(--ob-text-dim,#BFA395)]'
+                  hasLettersAndDigits ? 'text-[var(--ob-text-heading)] font-medium' : 'text-[var(--ob-text-dim,#BFA395)]'
                 }`}
               >
                 <Check size={12} strokeWidth={2.5} aria-hidden="true" />
@@ -248,7 +248,7 @@ export const OnboardingPasswordStep: React.FC<OnboardingPasswordStepProps> = ({
               <span
                 className={`inline-flex items-center gap-[4px] ${
                   strength.checks.notCommon && emailNotIncluded
-                    ? 'text-emerald-400'
+                    ? 'text-[var(--ob-text-heading)] font-medium'
                     : 'text-[var(--ob-text-dim,#BFA395)]'
                 }`}
               >
@@ -283,7 +283,7 @@ export const OnboardingPasswordStep: React.FC<OnboardingPasswordStepProps> = ({
           role="alert"
           className="rounded-[12px] bg-red-500/12 border border-red-400/35 px-[12px] py-[10px] flex items-start gap-[8px] text-red-200 t-small animate-[atr-shake_300ms_ease-in-out]"
         >
-          <AlertCircle size={16} className="shrink-0 mt-[2px] text-red-300" aria-hidden="true" />
+          <AlertCircle size={16} className="shrink-0 mt-[2px]" aria-hidden="true" />
           <span>{error}</span>
         </div>
       )}

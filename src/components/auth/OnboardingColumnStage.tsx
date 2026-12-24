@@ -1,5 +1,10 @@
 import React, { useEffect, useRef } from 'react';
 
+export interface OnboardingColumnStageHandle {
+  /** Imperatively sets normalized hovered-card offset (-1..1), or null to return to center (zero React re-renders). */
+  setHoverPosition: (normalizedPos: number | null) => void;
+}
+
 export interface OnboardingColumnStageProps {
   /** Logical step index (0 = Auth/Language/Password, 1..11 = flow steps) */
   stepIndex: number;
@@ -21,6 +26,8 @@ export interface OnboardingColumnStageProps {
   isFinalStep?: boolean;
   /** Keep canvas background transparent (e.g. when layered directly over ThermalGradientCanvas) */
   transparentBackdrop?: boolean;
+  /** Optional imperative handle for zero-rerender hover choreography */
+  controlRef?: React.MutableRefObject<OnboardingColumnStageHandle | null>;
   className?: string;
 }
 
@@ -40,6 +47,7 @@ const GRAVITY = 1750; // world u/s² — weighty, readable studio hang time
 const ROLL_STOP_DIST = 124; // lands cleanly on left half of cap, coasts smoothly to center
 const AIR_DRAG = 0.06; // subtle aerodynamic drag during freefall
 const FIXED_DT = 1 / 120; // deterministic fixed step for 60Hz/120Hz with half the CPU cost
+const MAX_HOVER_OFFSET_X = 56; // world units: stays firmly grounded inside the flat vermilion cap (CAP_RX = 198)
 
 interface BakedSprites {
   /** Fixed studio lighting sphere (peach highlight -> vermilion -> deep crimson) */
@@ -705,11 +713,12 @@ interface PhysicsState {
   camVy: number;
   zoom: number;
   zoomV: number;
-  // Subtle anticipatory lean when user picks an option (zero bounce, auto-returns to 0)
+  // Subtle anticipatory lean when user picks an option or hovers a ranked card (zero bounce)
   leanX: number;
   leanVx: number;
   leanTarget: number;
   leanHoldSec: number;
+  hoverTargetX: number;
   // Track last rendered time for fixed-step accumulation
   lastMs: number;
   accumSec: number;
@@ -727,6 +736,7 @@ export const OnboardingColumnStage: React.FC<OnboardingColumnStageProps> = ({
   isAuthStage = false,
   isFinalStep = false,
   transparentBackdrop = false,
+  controlRef,
   className = '',
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -737,6 +747,7 @@ export const OnboardingColumnStage: React.FC<OnboardingColumnStageProps> = ({
   const mountedRef = useRef(true);
   const prevPulseKeyRef = useRef(pulseKey);
   const prevAuthStageRef = useRef(isAuthStage);
+  const lastBallTopYRef = useRef<number>(-1);
 
   const viewportRef = useRef<ViewportMetrics>({
     w: 1280,
@@ -797,6 +808,7 @@ export const OnboardingColumnStage: React.FC<OnboardingColumnStageProps> = ({
     leanVx: 0,
     leanTarget: 0,
     leanHoldSec: 0,
+    hoverTargetX: 0,
     lastMs: 0,
     accumSec: 0,
     visibleSteps: isAuthStage ? new Set() : new Set([stepIndex]),
@@ -871,6 +883,15 @@ export const OnboardingColumnStage: React.FC<OnboardingColumnStageProps> = ({
       viewportRef.current.baseScale = baseScale;
       viewportRef.current.anchorScreenX = anchorScreenX;
       viewportRef.current.anchorScreenY = anchorScreenY;
+
+      if (fullscreen && container.parentElement) {
+        const restZoom = isFinalStep || p.toStep >= maxStep ? 0.88 : 1.0;
+        const ballTopY = Math.round(anchorScreenY + (10 - 2 * BALL_R) * baseScale * restZoom);
+        if (lastBallTopYRef.current !== ballTopY) {
+          lastBallTopYRef.current = ballTopY;
+          container.parentElement.style.setProperty('--onb-ball-top-y', `${ballTopY}px`);
+        }
+      }
 
       // 1b. Single tight pre-baked fiery orange thermal crest anchored to the physical left edge
       // Zero per-frame gradient allocations, zero blur filters, half the previous fill-rate
@@ -1435,27 +1456,28 @@ export const OnboardingColumnStage: React.FC<OnboardingColumnStageProps> = ({
         p.phase = 'settled';
       }
     } else if (p.phase === 'settled') {
-      // Subtle zero-bounce anticipatory lean when user selects an option card
+      // Subtle zero-bounce ceramic roll responding to hovered card rank or click anticipation
       if (p.leanHoldSec > 0) {
         p.leanHoldSec = Math.max(0, p.leanHoldSec - dt);
         if (p.leanHoldSec === 0) {
-          p.leanTarget = 0;
+          p.leanTarget = p.hoverTargetX;
         }
       }
-      if (Math.abs(p.leanX - p.leanTarget) > 0.02 || Math.abs(p.leanVx) > 0.05) {
+      const targetLean = p.leanHoldSec > 0 ? p.leanTarget : p.hoverTargetX;
+      if (Math.abs(p.leanX - targetLean) > 0.04 || Math.abs(p.leanVx) > 0.08) {
         const prevLeanX = p.leanX;
-        const leanOmega = 8.4;
-        const leanZeta = 1.0; // critically damped: zero wobble, zero bounce
-        const leanA = leanOmega * leanOmega * (p.leanTarget - p.leanX) - 2 * leanZeta * leanOmega * p.leanVx;
+        const leanOmega = p.leanHoldSec > 0 ? 8.6 : 6.4;
+        const leanZeta = 1.0; // critically damped: weighted ceramic roll, zero wobble/bounce
+        const leanA = leanOmega * leanOmega * (targetLean - p.leanX) - 2 * leanZeta * leanOmega * p.leanVx;
         p.leanVx += leanA * dt;
         p.leanX += p.leanVx * dt;
         p.bx = targetPos.x + p.leanX;
         p.by = targetPos.y;
         p.theta += (p.leanX - prevLeanX) / BALL_R;
-      } else if (p.leanX !== 0 && p.leanTarget === 0) {
-        p.leanX = 0;
+      } else if (p.leanX !== targetLean || p.leanVx !== 0) {
+        p.leanX = targetLean;
         p.leanVx = 0;
-        p.bx = targetPos.x;
+        p.bx = targetPos.x + targetLean;
         p.by = targetPos.y;
       }
     }
@@ -1602,12 +1624,13 @@ export const OnboardingColumnStage: React.FC<OnboardingColumnStageProps> = ({
     if (p.phase !== 'settled') return false;
     const targetPos = columnWorldCenter(p.toStep);
     const restZoom = isFinalStep || p.toStep >= maxStep ? 0.88 : 1.0;
+    const restLeanTarget = p.leanHoldSec > 0 ? p.leanTarget : p.hoverTargetX;
     return (
       p.authGlowAlpha <= 0.005 &&
       p.plumeEnergy <= 0.005 &&
       p.wakeAlpha <= 0.005 &&
       p.leanHoldSec <= 0 &&
-      Math.abs(p.leanX) < 0.25 &&
+      Math.abs(p.leanX - restLeanTarget) < 0.25 &&
       Math.abs(p.leanVx) < 0.8 &&
       Math.hypot(p.camX - targetPos.x, p.camY - targetPos.y) < 0.45 &&
       Math.hypot(p.camVx, p.camVy) < 1.5 &&
@@ -1643,7 +1666,9 @@ export const OnboardingColumnStage: React.FC<OnboardingColumnStageProps> = ({
         const targetPos = columnWorldCenter(p.toStep);
         const restZoom = isFinalStep || p.toStep >= maxStep ? 0.88 : 1.0;
         if (p.phase !== 'auth_idle') {
-          p.bx = targetPos.x;
+          p.leanX = p.hoverTargetX;
+          p.leanVx = 0;
+          p.bx = targetPos.x + p.hoverTargetX;
           p.by = targetPos.y;
           p.camX = targetPos.x;
           p.camY = targetPos.y;
@@ -1698,6 +1723,7 @@ export const OnboardingColumnStage: React.FC<OnboardingColumnStageProps> = ({
       p.leanVx = 0;
       p.leanTarget = 0;
       p.leanHoldSec = 0;
+      p.hoverTargetX = 0;
       p.phase = 'settled';
       p.visibleSteps = new Set([stepIndex]);
       drawFrameRef.current();
@@ -1707,9 +1733,10 @@ export const OnboardingColumnStage: React.FC<OnboardingColumnStageProps> = ({
     p.fromStep = p.toStep;
     p.toStep = stepIndex;
     p.visibleSteps = new Set([p.fromStep, p.toStep]);
-    // Hand off any anticipatory lean smoothly into the roll or glide
+    // Hand off any anticipatory or hover lean smoothly into the roll or glide
     p.leanTarget = 0;
     p.leanHoldSec = 0;
+    p.hoverTargetX = 0;
     p.leanX = 0;
     p.leanVx = 0;
 
@@ -1883,9 +1910,43 @@ export const OnboardingColumnStage: React.FC<OnboardingColumnStageProps> = ({
     p.leanVx = 0;
     p.leanTarget = 0;
     p.leanHoldSec = 0;
+    p.hoverTargetX = 0;
     p.visibleSteps = new Set([stepIndex]);
     startLoop();
   }, [compact, isAuthStage, isFinalStep, stepIndex]);
+
+  // Register imperative zero-rerender hover controller
+  useEffect(() => {
+    if (!controlRef) return;
+    controlRef.current = {
+      setHoverPosition: (normalizedPos: number | null) => {
+        const p = physRef.current;
+        const clamped =
+          normalizedPos === null || !Number.isFinite(normalizedPos)
+            ? 0
+            : Math.max(-1, Math.min(1, normalizedPos)) * MAX_HOVER_OFFSET_X;
+        if (Math.abs(p.hoverTargetX - clamped) < 0.5) return;
+        p.hoverTargetX = clamped;
+        if (prefersReducedMotion()) {
+          if (p.phase === 'settled') {
+            const targetPos = columnWorldCenter(p.toStep);
+            p.leanX = 0;
+            p.leanVx = 0;
+            p.bx = targetPos.x;
+            p.by = targetPos.y;
+            drawFrameRef.current();
+          }
+          return;
+        }
+        if (p.phase === 'settled') {
+          startLoop();
+        }
+      },
+    };
+    return () => {
+      controlRef.current = null;
+    };
+  }, [controlRef]);
 
   // Subtle zero-bounce anticipatory forward lean when user picks an option card
   useEffect(() => {
@@ -1893,8 +1954,8 @@ export const OnboardingColumnStage: React.FC<OnboardingColumnStageProps> = ({
     prevPulseKeyRef.current = pulseKey;
     const p = physRef.current;
     if (p.phase !== 'settled' || isFinalStep || p.toStep >= maxStep || prefersReducedMotion()) return;
-    p.leanTarget = 16;
-    p.leanHoldSec = 0.28;
+    p.leanTarget = Math.max(-68, Math.min(68, p.hoverTargetX + 14));
+    p.leanHoldSec = 0.24;
     startLoop();
   }, [pulseKey, maxStep, isFinalStep]);
 

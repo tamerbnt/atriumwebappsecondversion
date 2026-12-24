@@ -997,9 +997,17 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
       dir={isAr ? 'rtl' : 'ltr'}
       className="selection:bg-[var(--pri)] selection:text-[var(--on-pri)]"
     >
+      {/* True Viewport-Center Atrium Logo matching Onboarding */}
+      <div
+        aria-hidden="false"
+        className="pointer-events-none fixed top-[clamp(18px,2.8dvh,30px)] left-1/2 -translate-x-1/2 z-30 hidden lg:flex items-center justify-center"
+      >
+        <AtriumLogo variant="horizontal" tone="on-white" height={isCompactHeight ? 38 : 46} />
+      </div>
+
       <div className="relative z-10 flex-1 min-h-0 w-full flex flex-col">
         <main
-          className={`relative w-full max-w-[1520px] mx-auto px-[clamp(16px,3vw,44px)] pt-[clamp(8px,1.5dvh,20px)] ${
+          className={`relative w-full max-w-[1520px] mx-auto px-[clamp(16px,3vw,44px)] pt-[clamp(16px,2.5dvh,28px)] lg:pt-[clamp(76px,10dvh,96px)] ${
             !isTightHeight ? 'pb-[clamp(8px,1.5dvh,20px)] overflow-visible' : 'pb-[32px] overflow-y-auto'
           } flex-1 min-h-0 flex flex-col items-center`}
         >
@@ -1010,15 +1018,15 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
             >
               {/* Centered Login Form */}
               <div className="w-full max-w-[460px] mx-auto min-h-0 flex flex-col justify-center gap-[clamp(20px,2.8dvh,28px)] py-[clamp(8px,1.5dvh,16px)] overflow-visible">
-                {/* Top Row: Brand Anchor */}
+                {/* Top Row: Mobile Brand Anchor + Header */}
                 <div className="flex flex-col gap-[clamp(16px,2.4dvh,24px)] shrink-0">
-                  <div className="flex items-center justify-between gap-3">
-                    <AtriumLogo variant="horizontal" tone="on-white" height={isCompactHeight ? 32 : 40} />
+                  <div className="flex lg:hidden items-center justify-center">
+                    <AtriumLogo variant="horizontal" tone="on-white" height={isCompactHeight ? 34 : 40} />
                   </div>
 
                   {/* Header matching Onboarding Step 0 editorial typography */}
-                  <div className="flex flex-col gap-[clamp(8px,1.1dvh,10px)] items-start text-start">
-                    <h1 className="onboarding-title text-[var(--ob-text-heading,#FFF5EE)]">
+                  <div className="flex flex-col gap-[clamp(8px,1.1dvh,10px)] items-center text-center">
+                    <h1 className="onboarding-title text-[var(--ob-text-heading,#FFF5EE)] text-center">
                       {isAr ? (
                         <>
                           تسجيل الدخول إلى <span className="text-[var(--ob-amber,#FF8F63)]">أتريوم</span>
@@ -1038,7 +1046,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                         data-referral-welcome-banner="true"
                         className="mt-1 inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-white/10 border border-white/15 text-[var(--ob-text-heading,#FFF5EE)] t-cap"
                       >
-                        <Sparkles size={13} strokeWidth={2} className="text-[var(--ob-amber,#FF8F63)] shrink-0" aria-hidden="true" />
+                        <Sparkles size={13} strokeWidth={2} className="text-[var(--ob-text-muted)] shrink-0" aria-hidden="true" />
                         <span>
                           {isAr
                             ? 'تمت دعوتك عبر شريك Atrium — أكمل إنشاء عملك الجديد.'
@@ -1196,7 +1204,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                           data-sq-border="solid"
                           className="p-[var(--s3,12px)] rounded-[var(--r-card,16px)] bg-white/[0.04] [--sq-stroke:rgba(255,255,255,0.12)] flex items-center gap-[var(--s2,8px)]"
                         >
-                          <KeyRound size={18} strokeWidth={1.8} className="text-[var(--brand-on-dark)] shrink-0" aria-hidden="true" />
+                          <KeyRound size={18} strokeWidth={1.8} className="text-[var(--ob-text-muted)] shrink-0" aria-hidden="true" />
                           <div className="min-w-0">
                             <div className="t-small font-semibold text-white">
                               {pending2fa.matchedUserName || (isAr ? 'المالك' : isFr ? 'Propriétaire' : 'Owner')}
@@ -1281,7 +1289,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                           type="email"
                           autoComplete="email"
                           prefix={
-                            <span className="inline-flex items-center justify-center shrink-0 text-[var(--ob-amber,#E88B38)]">
+                            <span className="inline-flex items-center justify-center shrink-0 text-[var(--ob-text-muted,#4A3E38)]">
                               <Mail size={20} strokeWidth={1.8} aria-hidden="true" />
                             </span>
                           }
@@ -1302,7 +1310,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                           type="password"
                           autoComplete="current-password"
                           prefix={
-                            <span className="inline-flex items-center justify-center shrink-0 text-[var(--ob-amber,#E88B38)]">
+                            <span className="inline-flex items-center justify-center shrink-0 text-[var(--ob-text-muted,#4A3E38)]">
                               <Lock size={20} strokeWidth={1.8} aria-hidden="true" />
                             </span>
                           }
@@ -1326,7 +1334,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                           <button
                             type="button"
                             onClick={handleOpenForgotPassword}
-                            className="t-small font-medium text-[var(--brand-on-dark)] hover:underline cursor-pointer"
+                            className="t-small font-medium text-[var(--ob-text-body)] hover:text-[var(--ob-text-heading)] hover:underline cursor-pointer transition-colors"
                           >
                             {isAr ? 'نسيت كلمة المرور؟' : isFr ? 'Mot de passe oublié ?' : 'Forgot password?'}
                           </button>
@@ -1355,69 +1363,71 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 </div>
 
                 {/* Bottom Onboarding Link */}
-                <div className="pt-[clamp(14px,2dvh,18px)] border-t border-[rgba(20,17,15,0.12)] flex flex-wrap items-center justify-between gap-[var(--s3,12px)] shrink-0 w-full">
-                  <button
-                    type="button"
-                    onClick={onStartOnboarding}
-                    className="t-btn font-semibold text-[var(--ob-accent-fg)] hover:underline flex items-center gap-[var(--btn-sm-gap,6px)] transition-colors cursor-pointer"
-                  >
-                    <Sparkles size={15} strokeWidth={2} aria-hidden="true" />
-                    <span>
-                      {isAr ? 'إنشاء مساحة عمل' : isFr ? 'Créer un espace' : 'Create a workspace'}
-                    </span>
-                  </button>
+                <div className="pt-[clamp(14px,2dvh,18px)] border-t border-[rgba(20,17,15,0.12)] flex flex-col gap-2.5 shrink-0 w-full">
+                  <div className="flex flex-wrap items-center justify-between gap-[var(--s3,12px)] w-full">
+                    <button
+                      type="button"
+                      onClick={onStartOnboarding}
+                      className="t-btn font-semibold text-[var(--ob-text-heading)] hover:underline flex items-center gap-[var(--btn-sm-gap,6px)] transition-colors cursor-pointer shrink-0"
+                    >
+                      <Sparkles size={15} strokeWidth={2} className="text-[var(--ob-text-muted)] shrink-0" aria-hidden="true" />
+                      <span>
+                        {isAr ? 'إنشاء مساحة عمل' : isFr ? 'Créer un espace' : 'Create a workspace'}
+                      </span>
+                    </button>
 
-                  {!validReferralCode && (
-                    <div className="w-full pt-1 flex flex-col gap-2">
-                      {!showReferralInput ? (
+                    {!validReferralCode && !showReferralInput && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowReferralInput(true);
+                          setManualReferralFeedback(null);
+                        }}
+                        className="t-cap text-[var(--ob-text-muted,#4A3E38)] hover:text-[var(--ob-text-heading,#0F0D0B)] underline underline-offset-2 cursor-pointer transition-colors shrink-0"
+                      >
+                        {isAr
+                          ? 'هل لديك رمز دعوة؟'
+                          : isFr
+                          ? 'Vous avez un code de parrainage ?'
+                          : 'Have a referral code?'}
+                      </button>
+                    )}
+                  </div>
+
+                  {!validReferralCode && showReferralInput && (
+                    <div className="w-full flex flex-col gap-1.5">
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="text"
+                          dir="ltr"
+                          value={manualReferralInput}
+                          onChange={(e) => {
+                            setManualReferralInput(e.target.value.toUpperCase());
+                            setManualReferralFeedback(null);
+                          }}
+                          placeholder="ATR8K9M2"
+                          maxLength={16}
+                          className="flex-1 min-w-0 px-3 py-1.5 rounded-lg bg-white/10 border border-white/15 text-[var(--ob-text-heading,#FFF5EE)] placeholder:text-white/40 t-cap font-mono focus:outline-none focus:border-[var(--ob-text-heading)]"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => void handleApplyManualReferral()}
+                          className="px-3 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-[var(--ob-text-heading,#FFF5EE)] t-cap font-semibold cursor-pointer"
+                        >
+                          {isAr ? 'تطبيق' : isFr ? 'Appliquer' : 'Apply'}
+                        </button>
                         <button
                           type="button"
                           onClick={() => {
-                            setShowReferralInput(true);
+                            setShowReferralInput(false);
                             setManualReferralFeedback(null);
                           }}
-                          className="self-start t-cap text-[var(--ob-text-muted,#CBB6A8)] hover:text-[var(--ob-text-heading,#FFF5EE)] underline underline-offset-2 cursor-pointer"
+                          className="p-1 text-[var(--ob-text-muted,#4A3E38)] hover:text-[var(--ob-text-heading)] cursor-pointer"
+                          aria-label="Close"
                         >
-                          {isAr
-                            ? 'هل لديك رمز دعوة؟'
-                            : isFr
-                            ? 'Vous avez un code de parrainage ?'
-                            : 'Have a referral code?'}
+                          <X size={14} />
                         </button>
-                      ) : (
-                        <div className="flex items-center gap-2">
-                          <input
-                            type="text"
-                            dir="ltr"
-                            value={manualReferralInput}
-                            onChange={(e) => {
-                              setManualReferralInput(e.target.value.toUpperCase());
-                              setManualReferralFeedback(null);
-                            }}
-                            placeholder="ATR8K9M2"
-                            maxLength={16}
-                            className="flex-1 min-w-0 px-3 py-1.5 rounded-lg bg-white/10 border border-white/15 text-[var(--ob-text-heading,#FFF5EE)] placeholder:text-white/40 t-cap font-mono focus:outline-none focus:border-[var(--ob-amber,#FF8F63)]"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => void handleApplyManualReferral()}
-                            className="px-3 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-[var(--ob-text-heading,#FFF5EE)] t-cap font-semibold cursor-pointer"
-                          >
-                            {isAr ? 'تطبيق' : isFr ? 'Appliquer' : 'Apply'}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setShowReferralInput(false);
-                              setManualReferralFeedback(null);
-                            }}
-                            className="p-1 text-[var(--ob-text-muted,#CBB6A8)] hover:text-white cursor-pointer"
-                            aria-label="Close"
-                          >
-                            <X size={14} />
-                          </button>
-                        </div>
-                      )}
+                      </div>
                       {manualReferralFeedback === 'invalid' && (
                         <span className="t-cap text-[var(--err-fg,#FCA5A5)]">
                           {isAr
