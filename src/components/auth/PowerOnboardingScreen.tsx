@@ -3,6 +3,7 @@ import {
   Building2,
   Check,
   ChevronLeft,
+  ChevronRight,
   Rocket,
   MapPin,
   Sparkles,
@@ -18,6 +19,7 @@ import {
   Building,
   ArrowRight,
   Eye,
+  EyeOff,
   Instagram,
   Linkedin,
   Youtube,
@@ -122,6 +124,14 @@ import { OnboardingLanguageStep } from './OnboardingLanguageStep';
 import { OnboardingPasswordStep } from './OnboardingPasswordStep';
 import { validateStaffPassword } from '../../utils/passwordSecurity';
 import { OnboardingAppearanceStep } from './OnboardingAppearanceStep';
+import {
+  OnbChoiceRow,
+  OnbFormRow,
+  OnbNoticeRow,
+  OnbRowGroup,
+  OnbSelect,
+  OnbTrailingCheck,
+} from './OnboardingRowSystem';
 import { AtriumLaunchLoader } from './AtriumLaunchLoader';
 const STAIRS_TOTAL_DURATION_MS = 600;
 import {
@@ -389,6 +399,8 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
   const [oauthNeedsPasswordSetup, setOauthNeedsPasswordSetup] = useState<boolean>(false);
   const [maxDiscoveryStep, setMaxDiscoveryStep] = useState<number>(1);
   const mainScrollRef = useRef<HTMLElement | null>(null);
+  const [hasFooterScrollEdge, setHasFooterScrollEdge] = useState<boolean>(false);
+  const [errorShakeTick, setErrorShakeTick] = useState<number>(0);
   const step6ListRef = useRef<HTMLDivElement | null>(null);
   const stepTimers = useRef<ReturnType<typeof setTimeout>[]>([]);
   const curtainTimersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
@@ -422,6 +434,7 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
   const [cascadeBaseMs, setCascadeBaseMs] = useState<number>(30);
   const [isLaunchingToDashboard, setIsLaunchingToDashboard] = useState(false);
   const [showLaunchLoader, setShowLaunchLoader] = useState(false);
+  const [launchLockupReady, setLaunchLockupReady] = useState(false);
   const launchPersistDeferredRef = useRef(false);
   const launchSessionRef = useRef(0);
 
@@ -678,6 +691,7 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
   const [fullName, setFullName] = useState(initialDefaults.fullName);
   const [email, setEmail] = useState(initialDefaults.email);
   const [password, setPassword] = useState(initialDefaults.password);
+  const [showStep0Password, setShowStep0Password] = useState(false);
   const [isGoogleLoading, setIsGoogleLoading] = useState(false);
   const [isGoogleConnected, setIsGoogleConnected] = useState(false);
   const googleHandoffTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -1017,6 +1031,53 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
     billingCycle: 'yearly',
     isTrial: true,
   });
+
+  // Track bottom overflow so the dedicated footer shows a 1px hairline only when rows can scroll beneath it
+  useEffect(() => {
+    const el = mainScrollRef.current;
+    if (!el || isAuthStage) {
+      setHasFooterScrollEdge(false);
+      return;
+    }
+
+    const updateEdge = () => {
+      const remaining = el.scrollHeight - el.scrollTop - el.clientHeight;
+      setHasFooterScrollEdge(remaining > 4);
+    };
+
+    updateEdge();
+    const rafId = requestAnimationFrame(updateEdge);
+    const settleTimer = window.setTimeout(updateEdge, 220);
+
+    el.addEventListener('scroll', updateEdge, { passive: true });
+    window.addEventListener('resize', updateEdge);
+
+    let observer: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined') {
+      observer = new ResizeObserver(updateEdge);
+      observer.observe(el);
+      if (el.firstElementChild) {
+        observer.observe(el.firstElementChild);
+      }
+    }
+
+    return () => {
+      cancelAnimationFrame(rafId);
+      window.clearTimeout(settleTimer);
+      el.removeEventListener('scroll', updateEdge);
+      window.removeEventListener('resize', updateEdge);
+      observer?.disconnect();
+    };
+  }, [
+    currentStep,
+    showLanguageStep,
+    showPasswordStep,
+    isAuthStage,
+    openFaqId,
+    askLicenseTier,
+    showLicenseKeyPanel,
+    catalogSearchQuery,
+  ]);
 
   // Restore non-secret onboarding answers preserved across email confirmation
   useEffect(() => {
@@ -1672,6 +1733,7 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
       const result = completeOnboarding(params, preProvisionedOnboardRes);
       releaseLaunchPersistDeferral();
       setShowLaunchLoader(false);
+      setLaunchLockupReady(false);
       if (result && 'success' in result && result.success === false) {
         setIsLaunchingToDashboard(false);
         return;
@@ -1693,6 +1755,7 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
       }
 
       const sessionId = ++launchSessionRef.current;
+      setLaunchLockupReady(false);
       setIsLaunchingToDashboard(true);
       setShowLaunchLoader(true);
 
@@ -1726,8 +1789,8 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
             setAtriumPersistDeferred(true);
           }
 
-          // 3. Run real pre-warming concurrently with at least one fluid 4-petal sweep beat
-          const minBeatMs = isReducedMotion ? 160 : 1850;
+          // 3. Run real pre-warming concurrently with the calm, continuous ball-to-logo finale
+          const minBeatMs = isReducedMotion ? 160 : 7800;
           const warmPipeline = Promise.all([
             preloadDashboardDestination('home', activeCategory),
             loadCategoryGuidePack(activeCategory).catch(() => undefined),
@@ -1736,11 +1799,11 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
 
           await Promise.all([
             waitMs(minBeatMs),
-            Promise.race([warmPipeline, waitMs(2800)]),
+            Promise.race([warmPipeline, waitMs(8000)]),
           ]);
           if (launchSessionRef.current !== sessionId) return;
 
-          // 4. Hand off directly into the Stairs Curtain transition while loader remains mounted underneath
+          // 4. Hand off directly into the seamless white column curtain transition
           onRequestDashboardTransition(() => commitEnterDashboard(preProvisionedOnboardRes), {
             targetScreen: 'home',
             targetCategory: activeCategory,
@@ -1748,6 +1811,7 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
         } catch {
           releaseLaunchPersistDeferral();
           setShowLaunchLoader(false);
+          setLaunchLockupReady(false);
           if (launchSessionRef.current === sessionId) {
             commitEnterDashboard(preProvisionedOnboardRes);
           }
@@ -1917,6 +1981,12 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
           );
         }
       })();
+      return;
+    }
+
+    if (import.meta.env.DEV) {
+      setFlowStepError(null);
+      launchWithTransition();
       return;
     }
 
@@ -2282,14 +2352,14 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
     if (!continueConfig) return null;
     return (
       <div
-        style={{ '--cascade-idx': 8, '--cascade-step': '46ms' } as React.CSSProperties}
-        className="onb-cascade-item pt-[clamp(16px,2.2dvh,20px)] border-t border-white/[0.1] flex items-center justify-between gap-[var(--s4,16px)] shrink-0 w-full"
+        style={{ '--cascade-idx': 8, '--cascade-step': '24ms' } as React.CSSProperties}
+        className="onb-cascade-item pt-4 flex items-center justify-between gap-4 shrink-0 w-full"
       >
         {onSwitchToLogin ? (
           <button
             type="button"
             onClick={() => onSwitchToLogin(email.trim() || undefined)}
-            className="t-small font-medium text-[var(--brand-on-dark,#FF8F63)] hover:underline cursor-pointer text-start whitespace-nowrap"
+            className="text-[14px] leading-[20px] font-medium text-[var(--onb-ink-muted)] hover:text-[var(--onb-ink)] transition-colors cursor-pointer text-start whitespace-nowrap"
           >
             {isAr
               ? 'لديك حساب بالفعل؟ تسجيل الدخول'
@@ -2302,18 +2372,27 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
         )}
         <LiquidButton
           key="onb-continue-btn-step0"
+          id={continueConfig.id}
           kind="continue"
-          size={isTightHeight ? 36 : 40}
-          holdMs={550}
-          onPress={continueConfig.onClick}
-          aria-label={primaryContinueLabel}
+          tone="ink"
+          size={40}
+          onPress={() => {
+            const res = continueConfig.onClick();
+            if (res === false) {
+              setErrorShakeTick((t) => t + 1);
+              notifyModalValidationError();
+              return false;
+            }
+            return res;
+          }}
           labels={{
             idle: primaryContinueLabel,
             busy: primaryContinueLabel,
             done: primaryContinueLabel,
             error: primaryContinueLabel,
           }}
-          id={continueConfig.id}
+          aria-label={primaryContinueLabel}
+          className="shrink-0"
         />
       </div>
     );
@@ -2325,7 +2404,20 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
     const continueConfig = getContinueConfig();
     const isStep8 = currentStep === 8;
     const isStep11 = currentStep === 11;
-    const primaryBtnHeight = isStep8 ? 44 : 36;
+    const navMaxWidth = isStep8
+      ? 'max-w-[760px]'
+      : currentStep === 10
+      ? 'max-w-[720px]'
+      : isStep11 || currentStep === 7
+      ? 'max-w-[640px]'
+      : currentStep === 2
+      ? 'max-w-[540px]'
+      : currentStep === 4
+      ? 'max-w-[480px]'
+      : isPasswordStage || isLanguageStage
+      ? 'max-w-[440px]'
+      : 'max-w-[520px]';
+
     const navGroupKey = isPasswordStage
       ? 'nav-password'
       : isLanguageStage
@@ -2341,33 +2433,20 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
       : 'nav-s9';
 
     return (
-      <div
+      <footer
         data-testid="onb-floating-nav"
+        data-scrolled-edge={hasFooterScrollEdge ? 'true' : 'false'}
         style={{ '--cascade-base': `${cascadeBaseMs}ms` } as React.CSSProperties}
-        className="pointer-events-none absolute inset-x-0 bottom-[clamp(12px,2dvh,22px)] z-20 px-[clamp(20px,3.5vw,56px)] flex justify-center"
+        className="onb-footer-band relative z-20 shrink-0 w-full px-[clamp(20px,3.5vw,56px)] py-[clamp(14px,2dvh,20px)] flex justify-center"
       >
         <div
           key={navGroupKey}
-          style={{ '--cascade-idx': 6, '--cascade-step': '44ms', '--cascade-y': '16px' } as React.CSSProperties}
-          className={`onb-cascade-item w-full ${
-            isStep8
-              ? 'max-w-[960px]'
-              : currentStep === 10
-              ? 'max-w-[920px]'
-              : isStep11
-              ? 'max-w-[820px]'
-              : isPasswordStage
-              ? 'max-w-[540px]'
-              : isLanguageStage
-              ? 'max-w-[680px]'
-              : 'max-w-[780px]'
-          } flex items-center justify-between gap-[var(--s3,12px)]`}
+          style={{ '--cascade-idx': 6, '--cascade-step': '24ms', '--cascade-y': '10px' } as React.CSSProperties}
+          className={`onb-cascade-item w-full ${navMaxWidth} flex items-center justify-between gap-3`}
         >
           <button
             type="button"
             disabled={isStep11 && isLaunchingToDashboard}
-            data-sq="ctl-sm"
-            data-sq-border="solid"
             onClick={() => {
               if (isPasswordStage) {
                 setShowPasswordStep(false);
@@ -2385,59 +2464,44 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
               }
               goToStepImmediate(Math.max(0, currentStep - 1));
             }}
-            className="pointer-events-auto h-[36px] px-[14px] flex items-center gap-[6px] rounded-[var(--r-ctl-sm,10px)] t-small font-semibold bg-white/[0.12] border border-white/15 [--sq-stroke:rgba(255,255,255,0.16)] text-[#FAF5F0] hover:bg-white/[0.2] transition-colors cursor-pointer active:scale-95 shrink-0 disabled:opacity-40"
+            className="pointer-events-auto onb-btn-secondary h-[40px] px-4 shrink-0"
           >
             <ChevronLeft
               size={15}
-              strokeWidth={2}
+              strokeWidth={1.8}
               aria-hidden="true"
               className={isAr ? 'rotate-180' : ''}
             />
             <span>{isAr ? 'السابق' : isFr ? 'Précédent' : 'Back'}</span>
           </button>
 
-          <div className="pointer-events-auto flex items-center gap-[var(--s2,8px)] sm:gap-[var(--s3,12px)] ms-auto">
+          <div className="pointer-events-auto flex items-center gap-2 sm:gap-3 ms-auto">
             {currentStep >= 1 && currentStep <= DISCOVERY_STEP_COUNT && (
               <button
                 type="button"
-                data-sq="ctl-sm"
-                data-sq-border="solid"
                 data-testid="onb-skip-discovery"
                 onClick={() => {
                   setFlowStepError(null);
                   goToStepImmediate(8);
                 }}
-                className="h-[36px] px-[14px] rounded-[var(--r-ctl-sm,10px)] border border-white/20 [--sq-stroke:rgba(255,255,255,0.2)] bg-white/[0.14] hover:bg-white/[0.22] text-[#FAF5F0] t-small font-semibold inline-flex items-center gap-[var(--btn-sm-gap,6px)] transition-colors cursor-pointer whitespace-nowrap"
+                className="onb-btn-ghost h-[40px] px-3 whitespace-nowrap"
               >
-                <span>
-                  {isAr ? 'تخطي للاختيار' : isFr ? 'Passer cette phase' : 'Skip Discovery'}
-                </span>
-                <ArrowRight
-                  size={14}
-                  strokeWidth={2}
-                  aria-hidden="true"
-                  className={isAr ? 'rotate-180' : ''}
-                />
+                {isAr ? 'تخطي' : isFr ? 'Passer' : 'Skip'}
               </button>
             )}
 
             {currentStep === 10 && (
               <button
                 type="button"
-                data-sq="ctl-sm"
-                data-sq-border="solid"
                 data-testid="onb-skip-forfait-trial"
                 onClick={() => commitForfaitSelectionAndContinue(true)}
-                className="h-[36px] px-[14px] rounded-[var(--r-ctl-sm,10px)] border border-white/20 [--sq-stroke:rgba(255,255,255,0.2)] bg-white/[0.14] hover:bg-white/[0.22] text-[#FAF5F0] t-small font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer whitespace-nowrap"
+                className="onb-btn-ghost h-[40px] px-3 whitespace-nowrap"
               >
-                <Sparkles size={14} strokeWidth={2} aria-hidden="true" className="shrink-0" />
-                <span>
-                  {isAr
-                    ? 'تخطي · تجربة 14 يوماً مجاناً'
-                    : isFr
-                    ? 'Passer · 14 jours gratuits'
-                    : 'Skip · Free 14 days'}
-                </span>
+                {isAr
+                  ? 'تجربة 14 يوماً مجاناً'
+                  : isFr
+                  ? 'Essai 14 jours'
+                  : '14-day free trial'}
               </button>
             )}
 
@@ -2448,25 +2512,24 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
                 data-testid="onb-proceed-to-app"
                 disabled={isLaunchingToDashboard}
                 onClick={() => handleLaunchWorkspace(selectedPlanLaunch)}
-                className="h-[44px] px-[22px] rounded-[13px] bg-[var(--pri)] hover:bg-[var(--pri-h)] text-[var(--on-pri)] font-semibold leading-none text-[15px] inline-flex items-center justify-center gap-2 shadow-[0_12px_28px_rgba(201,70,31,0.42)] hover:shadow-[0_16px_34px_rgba(201,70,31,0.54)] active:scale-[0.985] transition-[background-color,box-shadow,transform] duration-200 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap shrink-0"
+                className="onb-btn-primary h-[40px] px-5 shrink-0"
               >
-                <Rocket size={17} strokeWidth={2.2} aria-hidden="true" className="shrink-0" />
                 <span>
                   {isLaunchingToDashboard
                     ? isAr
-                      ? 'جارٍ تحضير مساحتك...'
+                      ? 'جارٍ التحضير...'
                       : isFr
-                      ? 'Préparation en cours...'
-                      : 'Preparing workspace...'
+                      ? 'Préparation...'
+                      : 'Preparing...'
                     : isAr
-                    ? 'الانتقال إلى تطبيقك'
+                    ? 'دخول التطبيق'
                     : isFr
-                    ? 'Accéder à votre application'
-                    : 'Proceed to your app'}
+                    ? 'Accéder à Atrium'
+                    : 'Open Atrium'}
                 </span>
                 <ArrowRight
-                  size={17}
-                  strokeWidth={2.2}
+                  size={15}
+                  strokeWidth={1.8}
                   aria-hidden="true"
                   className={`shrink-0 ${isAr ? 'rotate-180' : ''}`}
                 />
@@ -2476,25 +2539,33 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
               continueConfig && (
                 <LiquidButton
                   key={`onb-continue-btn-${isStep8 ? 'lg' : 'std'}`}
+                  id={continueConfig.id}
                   kind="continue"
-                  size={primaryBtnHeight}
-                  holdMs={550}
-                  onPress={continueConfig.onClick}
-                  aria-label={primaryContinueLabel}
+                  tone="ink"
+                  size={40}
+                  onPress={() => {
+                    const res = continueConfig.onClick();
+                    if (res === false) {
+                      setErrorShakeTick((t) => t + 1);
+                      notifyModalValidationError();
+                      return false;
+                    }
+                    return res;
+                  }}
                   labels={{
                     idle: primaryContinueLabel,
                     busy: primaryContinueLabel,
                     done: primaryContinueLabel,
                     error: primaryContinueLabel,
                   }}
-                  id={continueConfig.id}
+                  aria-label={primaryContinueLabel}
                   className="shrink-0"
                 />
               )
             )}
           </div>
         </div>
-      </div>
+      </footer>
     );
   };
 
@@ -2556,27 +2627,15 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
           }`}
         >
           {currentStep === 0 && !isLanguageStage && !isPasswordStage ? (
-            isAr ? (
-              <>
-                أنشئ حساب <span className="text-[var(--ob-amber,#FF8F63)]">أتريوم</span> الخاص بك
-              </>
-            ) : isFr ? (
-              <>
-                Créez votre compte <span className="text-[var(--ob-amber,#FF8F63)]">Atrium</span>
-              </>
-            ) : (
-              <>
-                Create your <span className="text-[var(--ob-amber,#FF8F63)]">Atrium</span> account
-              </>
-            )
+            isAr ? 'أنشئ حساب أتريوم' : isFr ? 'Créez votre compte Atrium' : 'Create your Atrium account'
           ) : (
             meta.title
           )}
         </h1>
         {showSubtext && meta.subtext && (
           <p
-            style={{ '--cascade-idx': 2, '--cascade-step': '52ms' } as React.CSSProperties}
-            className={`onb-cascade-item onb-cascade-text text-[var(--ob-text-muted,#D9BEB0)] ${
+            style={{ '--cascade-idx': 2, '--cascade-step': '24ms' } as React.CSSProperties}
+            className={`onb-cascade-item onb-cascade-text text-[var(--onb-ink-muted)] ${
               isTightHeight ? 't-small line-clamp-1' : 't-small sm:text-[15px] leading-relaxed'
             } ${centered ? 'max-w-[62ch]' : 'max-w-[52ch]'}`}
           >
@@ -2588,15 +2647,19 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
   };
 
   const flowMaxWidthClass =
-    currentStep === 10
-      ? 'max-w-[920px]'
-      : currentStep === 8
-      ? 'max-w-[960px]'
-      : currentStep === 11
-      ? 'max-w-[820px]'
-      : currentStep === 6 || currentStep === 7 || currentStep === 9
-      ? 'max-w-[780px]'
-      : 'max-w-[680px]';
+    currentStep === 8
+      ? 'max-w-[760px]'
+      : currentStep === 10
+      ? 'max-w-[720px]'
+      : currentStep === 11 || currentStep === 7
+      ? 'max-w-[640px]'
+      : currentStep === 2
+      ? 'max-w-[540px]'
+      : currentStep === 4
+      ? 'max-w-[480px]'
+      : isPasswordStage || isLanguageStage
+      ? 'max-w-[440px]'
+      : 'max-w-[520px]';
 
   const stageStepLabel = isAuthStage
     ? '01 / 12'
@@ -2693,9 +2756,11 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
         style={{
           backgroundImage:
             'radial-gradient(ellipse 46% 58% at 4% 82%, rgba(244, 81, 30, 0.13) 0%, rgba(255, 160, 118, 0.07) 38%, rgba(250, 249, 247, 0) 76%), radial-gradient(ellipse 34% 38% at 96% 6%, rgba(255, 150, 102, 0.05) 0%, rgba(250, 249, 247, 0) 70%)',
-          opacity: isAuthStage ? 0 : 1,
+          opacity: isAuthStage || isLaunchingToDashboard ? 0 : 1,
           transition: isReducedMotion || isAuthStage
             ? 'none'
+            : isLaunchingToDashboard
+            ? 'opacity 720ms cubic-bezier(0.22, 1, 0.36, 1)'
             : 'opacity 1150ms cubic-bezier(0.22, 1, 0.36, 1) 700ms',
         }}
       />
@@ -2740,6 +2805,11 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
           isFinalStep={currentStep >= MAX_ONBOARDING_STEP}
           pulseKey={ballPulseKey}
           isLaunching={isLaunchingToDashboard}
+          onLaunchLockupReady={() => {
+            if (typeof window === 'undefined' || window.innerWidth < 1024) {
+              setLaunchLockupReady(true);
+            }
+          }}
           compact
           transparentBackdrop
           className="w-full h-[184px]"
@@ -2754,6 +2824,11 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
         isFinalStep={currentStep >= MAX_ONBOARDING_STEP}
         pulseKey={ballPulseKey}
         isLaunching={isLaunchingToDashboard}
+        onLaunchLockupReady={() => {
+          if (typeof window === 'undefined' || window.innerWidth >= 1024) {
+            setLaunchLockupReady(true);
+          }
+        }}
         controlRef={desktopStageControlRef}
         fullscreen
         transparentBackdrop
@@ -2776,7 +2851,13 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
       {/* True Viewport-Center Atrium Logo shared identically across Sign-Up & Onboarding Steps */}
       <div
         aria-hidden="false"
-        className="pointer-events-none fixed top-[clamp(18px,2.8dvh,30px)] left-1/2 -translate-x-1/2 z-30 hidden lg:flex items-center justify-center"
+        className={`pointer-events-none fixed top-[clamp(18px,2.8dvh,30px)] left-1/2 -translate-x-1/2 z-30 hidden lg:flex items-center justify-center ${
+          isLaunchingToDashboard ? 'opacity-0' : 'opacity-100'
+        } ${
+          isReducedMotion
+            ? ''
+            : 'transition-opacity duration-[600ms] ease-[cubic-bezier(0.22,1,0.36,1)]'
+        }`}
       >
         <OnboardingBrandLockup
           variant="horizontal"
@@ -2786,23 +2867,31 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
         />
       </div>
 
-      {/* Right Onboarding Steps Canvas (transparent so live thermal gradient & incoming column never clip) */}
+      {/* Right Onboarding Steps Canvas (fades calmly away on Launch so the real Step 11 ball takes center stage) */}
       <div
         dir={isAr ? 'rtl' : 'ltr'}
         onClick={handleRightCanvasClick}
         onPointerOver={handleRightCanvasPointerOver}
         onPointerLeave={handleRightCanvasPointerLeave}
-        className="relative z-10 flex-1 min-w-0 min-h-0 h-full flex flex-col bg-transparent"
+        className={`relative z-10 flex-1 min-w-0 min-h-0 h-full flex flex-col bg-transparent ${
+          isLaunchingToDashboard ? 'opacity-0 pointer-events-none' : 'opacity-100'
+        } ${
+          isReducedMotion
+            ? ''
+            : 'transition-opacity duration-[650ms] ease-[cubic-bezier(0.22,1,0.36,1)]'
+        }`}
       >
+        <div className="relative flex-1 min-h-0 flex flex-col">
         <main
           ref={mainScrollRef}
+          data-has-bottom-fade={!isAuthStage && hasFooterScrollEdge ? 'true' : 'false'}
           className={`relative w-full mx-auto ${
             isAuthStage
               ? 'max-w-[1520px] px-[clamp(16px,3vw,44px)] pt-[clamp(16px,2.5dvh,28px)]'
-              : 'px-[clamp(20px,3.5vw,56px)] pt-[clamp(16px,2.5dvh,32px)]'
+              : 'px-[clamp(20px,3.5vw,56px)] pt-[clamp(16px,2.5dvh,28px)]'
           } ${
             !isAuthStage
-              ? 'lg:pt-0 pb-[88px] overflow-y-auto'
+              ? 'lg:pt-0 pb-[20px] overflow-y-auto'
               : !isTightHeight
               ? 'lg:pt-[clamp(76px,10dvh,96px)] pb-[clamp(8px,1.5dvh,20px)] overflow-y-auto'
               : 'lg:pt-[clamp(76px,10dvh,96px)] pb-[32px] overflow-y-auto'
@@ -2838,10 +2927,9 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
               {/* Auth / Returning User Form */}
               <div className="w-full max-w-[460px] mx-auto flex flex-col justify-center gap-[clamp(20px,2.8dvh,28px)] overflow-visible">
               {isReturningPlayStage ? (
-                <div className="w-full max-w-[440px] mx-auto flex flex-col justify-center gap-[clamp(22px,3dvh,32px)]">
-                  {/* Top Anchor: Mobile Brand Lockup (Desktop logo is fixed viewport top-center) */}
+                <div className="w-full max-w-[440px] mx-auto flex flex-col justify-center gap-8">
                   <div
-                    style={{ '--cascade-idx': 0, '--cascade-step': '46ms' } as React.CSSProperties}
+                    style={{ '--cascade-idx': 0, '--cascade-step': '24ms' } as React.CSSProperties}
                     className="onb-cascade-item flex lg:hidden items-center justify-center shrink-0"
                   >
                     <OnboardingBrandLockup
@@ -2851,12 +2939,11 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
                     />
                   </div>
 
-                  {/* Middle Core: Greeting + Recognized Identity + Primary Play CTA */}
-                  <div className="w-full flex flex-col justify-center gap-[clamp(20px,2.8dvh,28px)] shrink-0">
+                  <div className="w-full flex flex-col justify-center gap-8 shrink-0">
                     <div className="flex flex-col items-center text-center">
                       <h1
-                        style={{ '--cascade-idx': 1, '--cascade-step': '46ms' } as React.CSSProperties}
-                        className="onb-cascade-item onb-cascade-text onboarding-auth-title text-[var(--ob-text-heading)]"
+                        style={{ '--cascade-idx': 1, '--cascade-step': '24ms' } as React.CSSProperties}
+                        className="onb-cascade-item onb-cascade-text onboarding-auth-title text-[var(--onb-ink)]"
                       >
                         {(() => {
                           const first = (currentUser?.fullName || '').trim().split(/\s+/)[0] || '';
@@ -2867,84 +2954,76 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
                       </h1>
                     </div>
 
-                  {/* Center: Recognized Identity Card + Primary Play Button */}
-                  <div className="w-full flex flex-col justify-center gap-[clamp(16px,2.4dvh,22px)] shrink-0">
-                    <div
-                      data-sq="card"
-                      data-sq-border="solid"
-                      style={{ '--cascade-idx': 4, '--cascade-step': '46ms' } as React.CSSProperties}
-                      className="onb-cascade-item p-[clamp(14px,2.2vh,20px)] rounded-[var(--r-card,18px)] bg-white/[0.06] [--sq-stroke:rgba(255,255,255,0.12)] flex items-center gap-[var(--s4,16px)]"
-                    >
-                      <div
-                        data-sq="tile"
-                        data-sq-border="solid"
-                        className="w-[48px] h-[48px] rounded-[14px] bg-[var(--pri)]/20 [--sq-stroke:rgba(255,143,99,0.4)] text-[var(--brand-on-dark,#FF8F63)] font-bold text-[18px] flex items-center justify-center shrink-0"
+                    <div className="w-full flex flex-col gap-6 shrink-0">
+                      <OnbRowGroup
+                        style={{ '--cascade-idx': 2, '--cascade-step': '24ms' } as React.CSSProperties}
+                        className="onb-cascade-item"
                       >
-                        {(currentUser?.fullName || 'AT')
-                          .split(/\s+/)
-                          .filter(Boolean)
-                          .slice(0, 2)
-                          .map((p) => p[0]?.toUpperCase() || '')
-                          .join('') || 'AT'}
-                      </div>
-                      <div className="min-w-0 flex-1 flex flex-col gap-0.5">
-                        <div className="t-card font-semibold text-[#FFF5EE] truncate">
-                          {currentUser?.fullName || 'Atrium User'}
-                        </div>
-                        {currentUser?.email && (
-                          <div className="t-small text-[var(--ob-text-muted,#D9BEB0)] truncate">
-                            {currentUser.email}
-                          </div>
-                        )}
-                        <div className="t-cap text-[var(--ob-amber,#FF8F63)] font-medium truncate flex items-center gap-1.5 mt-0.5">
-                          <Building2 size={13} strokeWidth={2} aria-hidden="true" className="shrink-0 text-[var(--ob-text-muted)]" />
-                          <span className="truncate">
-                            {currentBusinessName}
-                            {currentBranchName ? ` · ${currentBranchName}` : ''}
+                        <OnbFormRow
+                          label={isAr ? 'الاسم' : isFr ? 'Compte' : 'Account'}
+                          divider={Boolean(currentUser?.email)}
+                        >
+                          <span className="text-[16px] leading-[22px] text-[var(--onb-ink)] truncate">
+                            {currentUser?.fullName || 'Atrium User'}
                           </span>
-                        </div>
-                      </div>
-                    </div>
+                        </OnbFormRow>
+                        {currentUser?.email && (
+                          <OnbFormRow
+                            label={isAr ? 'البريد' : isFr ? 'E-mail' : 'Email'}
+                            divider={Boolean(currentBusinessName)}
+                          >
+                            <span className="text-[15px] leading-[20px] text-[var(--onb-ink-muted)] truncate">
+                              {currentUser.email}
+                            </span>
+                          </OnbFormRow>
+                        )}
+                        {currentBusinessName && (
+                          <OnbFormRow
+                            label={isAr ? 'المساحة' : isFr ? 'Espace' : 'Workspace'}
+                            divider={false}
+                          >
+                            <span className="text-[15px] leading-[20px] text-[var(--onb-ink)] truncate">
+                              {currentBusinessName}
+                              {currentBranchName ? ` · ${currentBranchName}` : ''}
+                            </span>
+                          </OnbFormRow>
+                        )}
+                      </OnbRowGroup>
 
-                    <button
-                      type="button"
-                      data-testid="onb-returning-play-enter"
-                      disabled={isLaunchingToDashboard}
-                      onClick={handleEnterWorkspaceDirectly}
-                      style={{ '--cascade-idx': 5, '--cascade-step': '46ms' } as React.CSSProperties}
-                      className="onb-cascade-item group w-full h-[60px] px-6 rounded-[18px] bg-[var(--pri)] hover:bg-[var(--pri-h)] text-[var(--on-pri)] font-semibold text-[18px] inline-flex items-center justify-center gap-3.5 shadow-[0_14px_36px_rgba(201,70,31,0.42)] hover:shadow-[0_18px_44px_rgba(201,70,31,0.56)] active:scale-[0.985] transition-[background-color,box-shadow,transform] duration-200 cursor-pointer disabled:opacity-50"
-                    >
-                      <span className="w-9 h-9 rounded-full bg-white/20 flex items-center justify-center transition-transform duration-200 group-hover:scale-110">
-                        <Play size={18} strokeWidth={2.2} fill="currentColor" aria-hidden="true" className={isAr ? 'rotate-180' : 'translate-x-[1px]'} />
-                      </span>
-                      <span>
-                        {isLaunchingToDashboard
-                          ? isAr
-                            ? 'جارٍ الدخول...'
+                      <button
+                        type="button"
+                        data-testid="onb-returning-play-enter"
+                        disabled={isLaunchingToDashboard}
+                        onClick={handleEnterWorkspaceDirectly}
+                        style={{ '--cascade-idx': 3, '--cascade-step': '24ms' } as React.CSSProperties}
+                        className="onb-cascade-item onb-btn-primary w-full h-[44px]"
+                      >
+                        <span>
+                          {isLaunchingToDashboard
+                            ? isAr
+                              ? 'جارٍ الدخول...'
+                              : isFr
+                              ? 'Ouverture...'
+                              : 'Opening...'
+                            : isAr
+                            ? 'دخول مساحة العمل'
                             : isFr
-                            ? 'Ouverture en cours...'
-                            : 'Entering workspace...'
-                          : isAr
-                          ? 'دخول مساحة العمل'
-                          : isFr
-                          ? 'Entrer dans votre espace'
-                          : 'Enter Workspace'}
-                      </span>
-                      <ArrowRight
-                        size={19}
-                        strokeWidth={2.2}
-                        aria-hidden="true"
-                        className={`ms-auto opacity-85 transition-transform duration-200 group-hover:translate-x-0.5 ${isAr ? 'rotate-180' : ''}`}
-                      />
-                    </button>
+                            ? 'Ouvrir votre espace'
+                            : 'Open workspace'}
+                        </span>
+                        <ArrowRight
+                          size={15}
+                          strokeWidth={1.8}
+                          aria-hidden="true"
+                          className={isAr ? 'rotate-180' : ''}
+                        />
+                      </button>
+                    </div>
                   </div>
 
-                  </div>
-
-                  {/* Bottom Quiet Secondary Actions */}
                   <div
-                    style={{ '--cascade-idx': 6, '--cascade-step': '46ms' } as React.CSSProperties}
-                    className="onb-cascade-item pt-[clamp(16px,2.2dvh,20px)] border-t border-white/[0.1] flex flex-wrap items-center justify-between gap-[var(--s3,12px)] shrink-0 w-full"
+                    style={{ '--cascade-idx': 4, '--cascade-step': '24ms' } as React.CSSProperties}
+                    className="onb-cascade-item flex flex-wrap items-center justify-between gap-3 shrink-0 w-full"
                   >
                     <button
                       type="button"
@@ -2952,39 +3031,33 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
                         if (onSwitchAccount) onSwitchAccount();
                         else logout();
                       }}
-                      className="t-small font-medium text-[var(--ob-text-muted,#D9BEB0)] hover:text-white inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                      className="text-[14px] leading-[20px] font-medium text-[var(--onb-ink-muted)] hover:text-[var(--onb-ink)] transition-colors cursor-pointer"
                     >
-                      <LogOut size={14} strokeWidth={2} aria-hidden="true" />
-                      <span>
-                        {isAr
-                          ? 'تسجيل الدخول بحساب آخر'
-                          : isFr
-                          ? 'Utiliser un autre compte'
-                          : 'Sign in with another account'}
-                      </span>
+                      {isAr
+                        ? 'حساب آخر'
+                        : isFr
+                        ? 'Autre compte'
+                        : 'Switch account'}
                     </button>
 
                     <button
                       type="button"
                       onClick={() => setForceCreateWorkspace(true)}
-                      className="t-small font-medium text-[var(--ob-text-heading)] hover:underline inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                      className="text-[14px] leading-[20px] font-medium text-[var(--onb-ink)] hover:underline transition-colors cursor-pointer"
                     >
-                      <Plus size={14} strokeWidth={2} className="text-[var(--ob-text-muted)] shrink-0" aria-hidden="true" />
-                      <span>
-                        {isAr ? 'إنشاء مساحة جديدة' : isFr ? 'Créer un nouvel espace' : 'Create new workspace'}
-                      </span>
+                      {isAr ? 'مساحة جديدة' : isFr ? 'Nouvel espace' : 'New workspace'}
                     </button>
                   </div>
                 </div>
               ) : (
               <div
-                className="w-full max-w-[440px] mx-auto flex flex-col justify-center gap-[clamp(18px,2.6dvh,26px)]"
+                className="w-full max-w-[440px] mx-auto flex flex-col justify-center gap-8"
                 onTouchStart={handleTouchStart}
                 onTouchEnd={handleTouchEnd}
               >
-                {/* Zone 1: Mobile Brand Anchor (Desktop logo is fixed viewport top-center) */}
+                {/* Mobile Brand Anchor (Desktop logo is fixed viewport top-center) */}
                 <div
-                  style={{ '--cascade-idx': 0, '--cascade-step': '46ms' } as React.CSSProperties}
+                  style={{ '--cascade-idx': 0, '--cascade-step': '24ms' } as React.CSSProperties}
                   className="onb-cascade-item flex lg:hidden items-center justify-center shrink-0"
                 >
                   <OnboardingBrandLockup
@@ -2994,45 +3067,28 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
                   />
                 </div>
 
-                {/* Zone 2 + Zone 3: Balanced Heading & Step 0 Credential Cluster */}
-                <div className="w-full flex flex-col justify-center gap-[clamp(18px,2.6dvh,24px)] shrink-0">
+                <div className="w-full flex flex-col justify-center gap-8 shrink-0">
                   {renderQuestionHeader(true, false, false)}
 
-                  <div className="flex flex-col gap-[clamp(14px,2dvh,18px)] w-full">
-                    {/* Primary Google SSO One-Click Experience */}
+                  <div className="flex flex-col gap-6 w-full">
+                    {/* Single 52px monochrome Google SSO button */}
                     <button
                       type="button"
                       data-ob-btn="google"
-                      data-sq="ctl"
-                      data-sq-border="none"
                       onClick={handleGoogleLogin}
                       disabled={isGoogleLoading || isGoogleConnected}
-                      style={{ '--cascade-idx': 3, '--cascade-step': '46ms' } as React.CSSProperties}
-                      className={`onb-cascade-item w-full h-[clamp(42px,5.4dvh,48px)] px-[var(--btn-px,16px)] rounded-[var(--r-ctl,12px)] t-btn font-semibold flex items-center justify-center gap-[var(--btn-icon-gap,8px)] cursor-pointer disabled:opacity-40 ${
-                        isGoogleConnected ? 'bg-emerald-500 text-white onb-force-white' : ''
-                      }`}
+                      style={{ '--cascade-idx': 2, '--cascade-step': '24ms' } as React.CSSProperties}
+                      className="onb-cascade-item w-full h-[52px] px-5 rounded-[16px] text-[16px] leading-[22px] tracking-[-0.01em] font-medium text-[var(--onb-ink)] flex items-center justify-center gap-2.5 cursor-pointer disabled:opacity-45"
                     >
                       {isGoogleConnected ? (
-                        <Check size={16} strokeWidth={2.6} className="shrink-0" aria-hidden="true" />
+                        <Check size={16} strokeWidth={2.1} className="shrink-0" aria-hidden="true" />
                       ) : isGoogleLoading ? (
-                        <div className="w-[var(--icon-s,16px)] h-[var(--icon-s,16px)] border-2 border-neutral-700 border-t-transparent rounded-full animate-spin" />
+                        <div className="w-4 h-4 border-[1.5px] border-[var(--onb-ink)] border-t-transparent rounded-full animate-spin" />
                       ) : (
-                        <svg className="w-[var(--icon-s,16px)] h-[var(--icon-s,16px)] shrink-0" viewBox="0 0 24 24">
+                        <svg className="w-4 h-4 shrink-0 text-[var(--onb-ink)]" viewBox="0 0 24 24" aria-hidden="true">
                           <path
-                            fill="#4285F4"
-                            d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
-                          />
-                          <path
-                            fill="#34A853"
-                            d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
-                          />
-                          <path
-                            fill="#FBBC05"
-                            d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z"
-                          />
-                          <path
-                            fill="#EA4335"
-                            d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"
+                            fill="currentColor"
+                            d="M21.35 11.1h-9.17v2.73h6.51c-.33 3.81-3.5 5.44-6.5 5.44C8.36 19.27 5 16.25 5 12c0-4.1 3.2-7.27 7.2-7.27 3.09 0 4.9 1.97 4.9 1.97L19 4.72S16.56 2 12.1 2C6.42 2 2.03 6.8 2.03 12c0 5.05 4.13 10 10.22 10 5.35 0 9.25-3.67 9.25-9.09 0-1.15-.15-1.81-.15-1.81Z"
                           />
                         </svg>
                       )}
@@ -3047,10 +3103,10 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
                           ? isAr
                             ? 'جارِ التحقق...'
                             : isFr
-                            ? 'Connexion en cours...'
+                            ? 'Connexion...'
                             : 'Connecting...'
                           : isAr
-                          ? 'المتابعة باستخدام حساب Google'
+                          ? 'المتابعة باستخدام Google'
                           : isFr
                           ? 'Continuer avec Google'
                           : 'Continue with Google'}
@@ -3058,227 +3114,210 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
                     </button>
 
                     {authInfoNotice && (
-                      <div
-                        role="status"
-                        className="px-[var(--s3,12px)] py-[var(--s2,8px)] rounded-[var(--r-ctl,12px)] bg-white/[0.06] border border-white/15 t-cap text-[var(--hero-b)] flex items-center gap-[var(--s2,8px)]"
-                      >
-                        <AlertCircle size={15} strokeWidth={2} aria-hidden="true" className="shrink-0 text-[var(--ob-text-muted)]" />
-                        <span>{authInfoNotice}</span>
-                      </div>
+                      <OnbNoticeRow role="status">
+                        {authInfoNotice}
+                      </OnbNoticeRow>
                     )}
 
-                    {/* Seamless Hairline Divider over Glowing Mesh */}
-                    <div
-                      style={{ '--cascade-idx': 4, '--cascade-step': '46ms' } as React.CSSProperties}
-                      className="onb-cascade-item onb-cascade-text flex items-center gap-[var(--s3,12px)] w-full"
-                    >
-                      <div className="h-px flex-1 bg-[rgba(20,17,15,0.14)]" />
-                      <span className="t-cap font-medium uppercase tracking-[0.06em] text-[var(--ob-text-muted)] whitespace-nowrap shrink-0">
-                        {isAr ? 'أو' : isFr ? 'Ou' : 'Or'}
-                      </span>
-                      <div className="h-px flex-1 bg-[rgba(20,17,15,0.14)]" />
-                    </div>
-
-                    {/* Credentials Cluster */}
-                    <div className="flex flex-col gap-[clamp(14px,2dvh,18px)]">
+                    {/* Inline conflict or validation notices */}
+                    <div className="flex flex-col gap-3">
                       {step0EmailConflict && (
-                        <div
-                          role="alert"
-                          data-testid="onb-step-0-email-conflict"
-                          data-sq="card"
-                          data-sq-border="solid"
-                          className="p-[var(--s3,12px)] rounded-[var(--r-card,16px)] bg-white/[0.06] [--sq-stroke:rgba(255,143,99,0.45)] flex flex-col gap-[var(--s2,8px)]"
-                        >
-                          <div className="flex items-start gap-[var(--s2,8px)] t-small text-[#FFF5EE]">
-                            <AlertCircle size={16} strokeWidth={2} aria-hidden="true" className="shrink-0 mt-0.5 text-[var(--ob-text-heading)]" />
+                        <OnbNoticeRow testId="onb-step-0-email-conflict" role="alert">
+                          <div className="flex flex-col gap-3">
                             <span>
                               {step0EmailConflict === 'invite_pending'
                                 ? isAr
-                                  ? `البريد ${email.trim()} لديه دعوة فريق معلّقة بالفعل. سجّل الدخول لقبول الدعوة أو استخدم بريداً آخر.`
+                                  ? `البريد ${email.trim()} لديه دعوة معلّقة بالفعل.`
                                   : isFr
-                                  ? `L’adresse ${email.trim()} a déjà une invitation d’équipe en attente. Connectez-vous pour l’accepter ou utilisez un autre e-mail.`
-                                  : `${email.trim()} already has a pending team invitation. Sign in to accept it or use a different email.`
+                                  ? `${email.trim()} a déjà une invitation en attente.`
+                                  : `${email.trim()} already has a pending invitation.`
                                 : step0EmailAuthHint === 'oauth_only'
                                 ? isAr
-                                  ? `البريد ${email.trim()} مرتبط بحساب Google دون كلمة مرور بعد. اضغط «المتابعة باستخدام Google» لتسجيل الدخول (أو استخدم بريداً آخر).`
+                                  ? `البريد ${email.trim()} مرتبط بحساب Google دون كلمة مرور.`
                                   : isFr
-                                  ? `L’adresse ${email.trim()} est liée à un compte Google sans mot de passe Atrium. Cliquez sur « Continuer avec Google » pour vous connecter ou utilisez un autre e-mail.`
-                                  : `${email.trim()} was created with Google and does not have an Atrium password yet. Click "Continue with Google" to sign in or use a different email.`
+                                  ? `${email.trim()} est lié à Google sans mot de passe Atrium.`
+                                  : `${email.trim()} is linked with Google and has no Atrium password yet.`
                                 : step0EmailAuthHint === 'unconfirmed'
                                 ? isAr
-                                  ? `البريد ${email.trim()} مسجّل بالفعل وينتظر التأكيد. تحقق من بريدك أو أعد إرسال رابط التأكيد.`
+                                  ? `البريد ${email.trim()} ينتظر التأكيد.`
                                   : isFr
-                                  ? `L’adresse ${email.trim()} est déjà inscrite et attend confirmation. Vérifiez votre boîte mail ou renvoyez le lien de confirmation.`
-                                  : `${email.trim()} is already registered and awaiting email confirmation. Check your inbox or resend the confirmation email.`
+                                  ? `${email.trim()} attend confirmation.`
+                                  : `${email.trim()} is awaiting email confirmation.`
                                 : isAr
-                                ? `البريد ${email.trim()} مسجل بالفعل في أتريوم. هل تريد تسجيل الدخول بهذا البريد أم استخدام بريد آخر؟`
+                                ? `البريد ${email.trim()} مسجل بالفعل.`
                                 : isFr
-                                ? `L’adresse ${email.trim()} est déjà utilisée sur Atrium. Voulez-vous vous connecter avec cet e-mail ou en utiliser un autre ?`
-                                : `${email.trim()} is already registered on Atrium. Would you like to sign in with this email or use another one?`}
+                                ? `${email.trim()} est déjà utilisé sur Atrium.`
+                                : `${email.trim()} is already registered on Atrium.`}
                             </span>
-                          </div>
-                          <div className="flex flex-wrap items-center gap-[var(--s2,8px)]">
-                            {step0EmailAuthHint === 'unconfirmed' && (
-                              <AtriumButton
-                                type="button"
-                                variant="primary"
-                                size="sm"
-                                className="whitespace-nowrap shrink-0"
-                                disabled={isResendingStep0Confirmation}
-                                onClick={async () => {
-                                  const targetEmail = email.trim();
-                                  if (!targetEmail || isResendingStep0Confirmation) return;
-                                  setIsResendingStep0Confirmation(true);
-                                  setStep0ResendFeedback(null);
-                                  try {
-                                    const resendRes = await authService.resendVerificationEmail(targetEmail);
-                                    setStep0ResendFeedback(
-                                      resendRes.error
-                                        ? isAr
-                                          ? 'تعذر إعادة الإرسال حالياً. حاول بعد قليل.'
+                            <div className="flex flex-wrap items-center gap-2">
+                              {step0EmailAuthHint === 'unconfirmed' && (
+                                <button
+                                  type="button"
+                                  className="onb-btn-primary h-[34px] px-3.5 text-[13px]"
+                                  disabled={isResendingStep0Confirmation}
+                                  onClick={async () => {
+                                    const targetEmail = email.trim();
+                                    if (!targetEmail || isResendingStep0Confirmation) return;
+                                    setIsResendingStep0Confirmation(true);
+                                    setStep0ResendFeedback(null);
+                                    try {
+                                      const resendRes = await authService.resendVerificationEmail(targetEmail);
+                                      setStep0ResendFeedback(
+                                        resendRes.error
+                                          ? isAr
+                                            ? 'تعذر إعادة الإرسال حالياً.'
+                                            : isFr
+                                            ? 'Impossible de renvoyer le lien.'
+                                            : 'Unable to resend right now.'
+                                          : isAr
+                                          ? `تم إرسال رابط التأكيد إلى ${targetEmail}.`
                                           : isFr
-                                          ? 'Impossible de renvoyer le lien pour le moment.'
-                                          : 'Unable to resend confirmation email right now.'
-                                        : isAr
-                                        ? `تم إرسال رابط التأكيد إلى ${targetEmail}.`
-                                        : isFr
-                                        ? `Lien de confirmation envoyé à ${targetEmail}.`
-                                        : `Confirmation link sent to ${targetEmail}.`
-                                    );
-                                  } finally {
-                                    setIsResendingStep0Confirmation(false);
-                                  }
-                                }}
-                              >
-                                {isResendingStep0Confirmation
-                                  ? isAr
-                                    ? 'جارٍ الإرسال…'
+                                          ? `Lien envoyé à ${targetEmail}.`
+                                          : `Confirmation sent to ${targetEmail}.`
+                                      );
+                                    } finally {
+                                      setIsResendingStep0Confirmation(false);
+                                    }
+                                  }}
+                                >
+                                  {isResendingStep0Confirmation
+                                    ? isAr ? 'جارٍ الإرسال…' : isFr ? 'Envoi…' : 'Sending…'
+                                    : isAr ? 'إعادة الإرسال' : isFr ? 'Renvoyer' : 'Resend'}
+                                </button>
+                              )}
+                              {onSwitchToLogin && (
+                                <button
+                                  type="button"
+                                  className={step0EmailAuthHint === 'unconfirmed' ? 'onb-btn-secondary h-[34px] px-3.5 text-[13px]' : 'onb-btn-primary h-[34px] px-3.5 text-[13px]'}
+                                  onClick={() => onSwitchToLogin(email.trim())}
+                                >
+                                  {isAr
+                                    ? 'تسجيل الدخول'
                                     : isFr
-                                    ? 'Envoi…'
-                                    : 'Sending…'
-                                  : isAr
-                                  ? 'إعادة إرسال رابط التأكيد'
-                                  : isFr
-                                  ? 'Renvoyer la confirmation'
-                                  : 'Resend confirmation'}
-                              </AtriumButton>
-                            )}
-                            {onSwitchToLogin && (
-                              <AtriumButton
+                                    ? 'Se connecter'
+                                    : 'Sign in'}
+                                </button>
+                              )}
+                              <button
                                 type="button"
-                                variant={step0EmailAuthHint === 'unconfirmed' ? 'secondary' : 'primary'}
-                                size="sm"
-                                className="whitespace-nowrap shrink-0"
-                                onClick={() => onSwitchToLogin(email.trim())}
+                                onClick={() => {
+                                  setStep0EmailConflict(null);
+                                  setStep0EmailAuthHint(null);
+                                  setStep0ResendFeedback(null);
+                                  setStep0Error(null);
+                                  setEmail('');
+                                }}
+                                className="onb-btn-ghost h-[34px] px-3 text-[13px]"
                               >
                                 {isAr
-                                  ? 'تسجيل الدخول بهذا البريد'
+                                  ? 'بريد آخر'
                                   : isFr
-                                  ? 'Se connecter avec cet e-mail'
-                                  : 'Sign in with this email'}
-                              </AtriumButton>
+                                  ? 'Autre e-mail'
+                                  : 'Different email'}
+                              </button>
+                            </div>
+                            {step0ResendFeedback && (
+                              <p className="text-[13px] text-[var(--onb-ink-muted)]">{step0ResendFeedback}</p>
                             )}
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setStep0EmailConflict(null);
-                                setStep0EmailAuthHint(null);
-                                setStep0ResendFeedback(null);
-                                setStep0Error(null);
-                                setEmail('');
-                              }}
-                              className="h-[var(--btn-sm-h,32px)] px-[var(--btn-sm-px,12px)] rounded-[var(--r-ctl-sm,10px)] bg-white/[0.08] hover:bg-white/[0.14] text-white t-small font-medium cursor-pointer whitespace-nowrap shrink-0"
-                            >
-                              {isAr
-                                ? 'استخدام بريد آخر'
-                                : isFr
-                                ? 'Utiliser un autre e-mail'
-                                : 'Use a different email'}
-                            </button>
                           </div>
-                          {step0ResendFeedback && (
-                            <p className="t-cap text-[#FFF5EE]/90">{step0ResendFeedback}</p>
-                          )}
-                        </div>
+                        </OnbNoticeRow>
                       )}
 
                       {step0Error && !step0EmailConflict && (
-                        <div
+                        <OnbNoticeRow
+                          testId="onb-step-0-error"
                           role="alert"
-                          data-testid="onb-step-0-error"
-                          data-sq="ctl"
-                          data-sq-border="solid"
-                          className="px-[var(--s3,12px)] py-[var(--s2,8px)] rounded-[var(--r-ctl,12px)] bg-[var(--danger-bg)] text-[var(--danger-fg)] [--sq-stroke:var(--danger-bdr)] t-small font-medium flex items-center gap-[var(--s2,8px)]"
+                          shakeKey={`${errorShakeTick}:${step0Error}`}
                         >
-                          <AlertCircle size={16} strokeWidth={2} aria-hidden="true" className="shrink-0" />
-                          <span>{step0Error}</span>
-                        </div>
+                          {step0Error}
+                        </OnbNoticeRow>
                       )}
 
-                      <div
-                        style={{ '--cascade-idx': 5, '--cascade-step': '46ms' } as React.CSSProperties}
+                      {/* Single 3-row monochrome Inset Grouped Form (fixed 156px label column, zero leading icons) */}
+                      <OnbRowGroup
+                        style={{ '--cascade-idx': 3, '--cascade-step': '24ms' } as React.CSSProperties}
                         className="onb-cascade-item"
                       >
-                        <LabelInput
-                          field="fullName"
-                          label={isAr ? 'الاسم واللقب للمسؤول' : isFr ? 'Nom & prénom du responsable' : 'Full Name'}
-                          value={fullName}
-                          onChange={(val) => {
-                            setFullName(String(val));
-                            if (step0Error) setStep0Error(null);
-                          }}
-                          prefix={<span className="inline-flex items-center justify-center shrink-0 text-[var(--ob-text-muted,#4A3E38)]"><User size={20} strokeWidth={1.8} aria-hidden="true" /></span>}
-                          height={isTightHeight ? 42 : isCompactHeight ? 44 : 48}
-                          corner={12}
-                        />
-                      </div>
+                        <OnbFormRow
+                          htmlFor="onb-full-name"
+                          label={isAr ? 'الاسم واللقب' : isFr ? 'Nom complet' : 'Full Name'}
+                        >
+                          <input
+                            id="onb-full-name"
+                            type="text"
+                            autoComplete="name"
+                            value={fullName}
+                            onChange={(e) => {
+                              setFullName(e.target.value);
+                              if (step0Error) setStep0Error(null);
+                            }}
+                            placeholder={isAr ? 'الاسم الكامل' : isFr ? 'Votre nom' : 'Your name'}
+                            className="onb-form-input"
+                          />
+                        </OnbFormRow>
 
-                      <div
-                        style={{ '--cascade-idx': 6, '--cascade-step': '46ms' } as React.CSSProperties}
-                        className="onb-cascade-item"
-                      >
-                        <LabelInput
-                          field="email"
-                          type="email"
-                          label={isAr ? 'البريد الإلكتروني المهني' : isFr ? 'E-mail professionnel' : 'Work Email'}
-                          value={email}
-                          onChange={(val) => {
-                            setEmail(String(val));
-                            if (step0Error) setStep0Error(null);
-                            if (step0EmailConflict) setStep0EmailConflict(null);
-                            if (step0EmailAuthHint) setStep0EmailAuthHint(null);
-                            if (step0ResendFeedback) setStep0ResendFeedback(null);
-                          }}
+                        <OnbFormRow
+                          htmlFor="onb-work-email"
+                          label={isAr ? 'البريد الإلكتروني' : isFr ? 'E-mail' : 'Work Email'}
                           invalid={Boolean(step0EmailConflict)}
-                          prefix={<span className="inline-flex items-center justify-center shrink-0 text-[var(--ob-text-muted,#4A3E38)]"><Mail size={20} strokeWidth={1.8} aria-hidden="true" /></span>}
-                          height={isTightHeight ? 42 : isCompactHeight ? 44 : 48}
-                          corner={12}
-                        />
-                      </div>
+                        >
+                          <input
+                            id="onb-work-email"
+                            type="email"
+                            autoComplete="email"
+                            value={email}
+                            onChange={(e) => {
+                              setEmail(e.target.value);
+                              if (step0Error) setStep0Error(null);
+                              if (step0EmailConflict) setStep0EmailConflict(null);
+                              if (step0EmailAuthHint) setStep0EmailAuthHint(null);
+                              if (step0ResendFeedback) setStep0ResendFeedback(null);
+                            }}
+                            placeholder={isAr ? 'name@company.com' : 'name@company.com'}
+                            className="onb-form-input"
+                          />
+                        </OnbFormRow>
 
-                      <div
-                        style={{ '--cascade-idx': 7, '--cascade-step': '46ms' } as React.CSSProperties}
-                        className="onb-cascade-item"
-                      >
-                        <LabelInput
-                          field="password"
-                          type="password"
-                          label={isAr ? 'كلمة المرور' : isFr ? 'Mot de passe sécurisé' : 'Secure Password'}
-                          value={password}
-                          onChange={(val) => {
-                            setPassword(String(val));
-                            if (step0Error) setStep0Error(null);
-                          }}
-                          prefix={<span className="inline-flex items-center justify-center shrink-0 text-[var(--ob-text-muted,#4A3E38)]"><Lock size={20} strokeWidth={1.8} aria-hidden="true" /></span>}
-                          height={isTightHeight ? 42 : isCompactHeight ? 44 : 48}
-                          corner={12}
-                        />
-                      </div>
+                        <OnbFormRow
+                          htmlFor="onb-signup-password"
+                          label={isAr ? 'كلمة المرور' : isFr ? 'Mot de passe' : 'Password'}
+                          divider={false}
+                        >
+                          <input
+                            id="onb-signup-password"
+                            type={showStep0Password ? 'text' : 'password'}
+                            autoComplete="new-password"
+                            value={password}
+                            onChange={(e) => {
+                              setPassword(e.target.value);
+                              if (step0Error) setStep0Error(null);
+                            }}
+                            placeholder={isAr ? '••••••••' : '••••••••'}
+                            className="onb-form-input"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setShowStep0Password((v) => !v)}
+                            aria-label={
+                              showStep0Password
+                                ? isAr ? 'إخفاء' : isFr ? 'Masquer' : 'Hide password'
+                                : isAr ? 'إظهار' : isFr ? 'Afficher' : 'Show password'
+                            }
+                            className="shrink-0 ms-2 p-1.5 text-[var(--onb-ink-muted)] hover:text-[var(--onb-ink)] transition-colors cursor-pointer"
+                          >
+                            {showStep0Password ? (
+                              <EyeOff size={16} strokeWidth={1.6} aria-hidden="true" />
+                            ) : (
+                              <Eye size={16} strokeWidth={1.6} aria-hidden="true" />
+                            )}
+                          </button>
+                        </OnbFormRow>
+                      </OnbRowGroup>
                     </div>
                   </div>
                 </div>
 
-                {/* Zone 4: Inline Auth CTA */}
+                {/* Inline Auth CTA */}
                 {renderStep0BottomNavigation()}
               </div>
               )}
@@ -3336,7 +3375,7 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
               }
               className={`mx-auto w-full ${flowMaxWidthClass} ${
                 currentStep === 6 ? 'h-full min-h-0' : 'min-h-full'
-              } flex-1 flex flex-col justify-start py-[clamp(4px,1.2dvh,12px)] lg:pt-[max(84px,calc(var(--onb-ball-top-y,33dvh)-var(--ob-title-cap-offset,10px)))]`}
+              } flex-1 flex flex-col justify-start py-[clamp(4px,1.2dvh,12px)] lg:pt-[max(68px,calc(var(--onb-ball-top-y,33dvh)-var(--ob-title-cap-offset,24px)))]`}
               onTouchStart={handleTouchStart}
               onTouchEnd={handleTouchEnd}
             >
@@ -3355,8 +3394,8 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
                 {renderQuestionHeader(true, false, false)}
               </div>
 
-              {/* Zone 3: Active Step Body anchored with generous Apple-style breathing room beneath the header */}
-              <div className="w-full flex-1 min-h-0 flex flex-col justify-start mt-[clamp(36px,5.5dvh,64px)]">
+              {/* Zone 3: Active Step Body with calm Apple spacing beneath the header */}
+              <div className="w-full flex-1 min-h-0 flex flex-col justify-start mt-[clamp(24px,3.2dvh,36px)] pb-[12px]">
                 <div
                   key={isPasswordStage ? 'step-password' : isLanguageStage ? 'step-language' : currentStep}
                   className={`w-full ${currentStep === 6 ? 'h-full flex-1 min-h-0 flex flex-col' : ''}`}
@@ -3370,7 +3409,7 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
                   )}
 
                   {isPasswordStage && (
-                    <div className="w-full max-w-[540px] mx-auto">
+                    <div className="w-full max-w-[440px] mx-auto">
                       <OnboardingPasswordStep
                         language={language}
                         email={email}
@@ -3386,508 +3425,308 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
                   )}
 
                   {currentStep >= 1 && flowStepError && (
-                    <div
-                      role="alert"
-                      data-testid="onb-flow-error"
-                      data-sq="ctl"
-                      data-sq-border="solid"
-                      className="mb-[var(--s3,12px)] px-[var(--s3,12px)] py-[var(--s2,8px)] rounded-[var(--r-ctl,12px)] bg-[var(--danger-bg)] text-[var(--danger-fg)] [--sq-stroke:var(--danger-bdr)] t-small font-medium flex flex-wrap items-center justify-between gap-[var(--s2,8px)] shrink-0"
-                    >
-                      <div className="flex items-center gap-[var(--s2,8px)] min-w-0">
-                        <AlertCircle size={16} strokeWidth={2} aria-hidden="true" className="shrink-0" />
-                        <span>{flowStepError}</span>
-                      </div>
-                      {flowStepDuplicateEmail && onSwitchToLogin && (
-                        <button
-                          type="button"
-                          onClick={() => onSwitchToLogin(email.trim() || undefined)}
-                          className="h-[var(--btn-sm-h,28px)] px-[var(--s3,12px)] rounded-[var(--r-ctl-sm,8px)] bg-white/15 hover:bg-white/25 text-white t-small font-semibold cursor-pointer whitespace-nowrap shrink-0"
-                        >
-                          {isAr
-                            ? 'تسجيل الدخول بهذا البريد'
-                            : isFr
-                            ? 'Se connecter avec cet e-mail'
-                            : 'Sign in with this email'}
-                        </button>
-                      )}
+                    <div className="mb-4">
+                      <OnbNoticeRow
+                        testId="onb-flow-error"
+                        role="alert"
+                        shakeKey={`${errorShakeTick}:${flowStepError}`}
+                        action={
+                          flowStepDuplicateEmail && onSwitchToLogin ? (
+                            <button
+                              type="button"
+                              onClick={() => onSwitchToLogin(email.trim() || undefined)}
+                              className="onb-btn-primary h-[32px] px-3 text-[13px]"
+                            >
+                              {isAr
+                                ? 'تسجيل الدخول'
+                                : isFr
+                                ? 'Se connecter'
+                                : 'Sign in'}
+                            </button>
+                          ) : undefined
+                        }
+                      >
+                        {flowStepError}
+                      </OnbNoticeRow>
                     </div>
                   )}
 
               {/* ------------------------------------------------------------- */}
-              {/* STEP 1: OPERATIONAL FRUSTRATION / CHALLENGE                   */}
+              {/* STEP 1: OPERATIONAL FRUSTRATION / CHALLENGE (Pure Text Rows)  */}
               {/* ------------------------------------------------------------- */}
               {currentStep === 1 && (
-                <div className="grid grid-cols-2 gap-[var(--ob-grid-gap)] w-full">
+                <OnbRowGroup
+                  role="group"
+                  style={{ '--cascade-idx': 2, '--cascade-step': '24ms' } as React.CSSProperties}
+                  className="onb-cascade-item"
+                >
                   {[
                     {
                       id: 'scheduling' as const,
-                      icon: Calendar,
                       title: isAr ? 'فوضى المواعيد وغياب الزبائن' : isFr ? 'Rendez-vous manqués & Agendas' : 'Chaotic Scheduling & No-Shows',
-                      desc: isAr ? 'تزامن الأجندة، كراسي التجميل ورسائل التذكير' : isFr ? 'Plannings multiples, attribution fauteuils & rappels' : 'Multi-staff calendars, chair slots & automated alerts',
                     },
                     {
                       id: 'inventory' as const,
-                      icon: Boxes,
                       title: isAr ? 'ضياع المخزون وصعوبة الجرد' : isFr ? 'Pertes de stock & Multi-dépôts' : 'Inventory Leaks & Stockout',
-                      desc: isAr ? 'قارئ الباركود، تنبيهات النفاذ وتتبع المستودعات' : isFr ? 'Scanners codes-barres, alertes seuil & entrepôts' : 'Barcode scanner, reorder thresholds & multi-bays',
                     },
                     {
                       id: 'billing_creep' as const,
-                      icon: Clock,
                       title: isAr ? 'ساعات غير مفوترة وضياع المشاريع' : isFr ? 'Heures non facturées & Dérive' : 'Unbilled Hours & Scope Creep',
-                      desc: isAr ? 'عداد الوقت المباشر، تسليم المراحل وإثبات الإنجاز' : isFr ? 'Chronomètre temps réel, jalons & validation BAT' : 'Live stopwatch, milestones & client proof approvals',
                     },
                     {
                       id: 'postal_payments' as const,
-                      icon: Receipt,
                       title: isAr ? 'تأخر التحصيل وحوالات CCP' : isFr ? 'Retards & Chèques CCP SFP 01' : 'Payment Delays & Postal CCP',
-                      desc: isAr ? 'مطابقة صكوك SFP 01 الرسمية والتحصيل بالدينار' : isFr ? 'Mandats postaux SFP 01 & bordereaux certifiés' : 'Algerian Post CCP SFP 01 automated slips & audit',
                     },
                     {
                       id: 'paper_records' as const,
-                      icon: Stethoscope,
                       title: isAr ? 'الملفات الورقية وقاعات الانتظار' : isFr ? "Dossiers papier & Salle d'attente" : 'Paper Files & Patient Queue',
-                      desc: isAr ? 'فرز المرضى، الوصفات الرقمية وسجلات الاستشارة' : isFr ? "File d'attente, ordonnances & consultations EMR" : 'Triage status, digital Rx & consultation records',
                     },
                     {
                       id: 'commercial_invoicing' as const,
-                      icon: FileText,
                       title: isAr ? 'الفواتير المعقدة ونزاعات الضريبة' : isFr ? 'Devis, BL & Litiges Fiscaux' : 'Complex B2B Quotes & BL',
-                      desc: isAr ? 'سندات التسليم، الرسم الجبائي وحساب TVA التلقائي' : isFr ? 'Bons de livraison, timbre fiscal & retenue garantie' : 'Delivery notes, stamp duty & Algerian TVA math',
                     },
-                  ].map((item, idx) => {
-                    const isSelected = primaryFrustration === item.id;
-                    const Icon = item.icon;
-                    return (
-                      <button
-                        key={item.id}
-                        type="button"
-                        data-sq="card"
-                        data-sq-border="solid"
-                        onClick={() => handleSelectFrustration(item.id)}
-                        style={{ '--cascade-idx': idx + 3, '--cascade-step': '48ms' } as React.CSSProperties}
-                        className={`onb-cascade-item flex flex-col text-start p-[var(--ob-card-pad)] rounded-[var(--r-card,16px)] transition-[background-color,border-color,color,transform] duration-200 ease-out cursor-pointer relative group hover:scale-[1.015] active:scale-[0.99] justify-between gap-[clamp(4px,0.8dvh,8px)] min-w-0 ${
-                          isSelected
-                            ? 'bg-[var(--ob-inner-selected-bg)] [--sq-stroke:var(--ob-inner-selected-border)]'
-                            : 'bg-white/[0.04] [--sq-stroke:rgba(255,255,255,0.08)] hover:[--sq-stroke:rgba(255,255,255,0.2)] hover:bg-white/[0.07]'
-                        }`}
-                      >
-                        <div className="flex items-center justify-between w-full">
-                          <div
-                            data-sq="ctl-sm"
-                            data-sq-border="none"
-                            className={`w-[clamp(26px,3.6dvh,32px)] h-[clamp(26px,3.6dvh,32px)] rounded-[var(--r-ctl-sm,10px)] flex items-center justify-center transition-colors ${
-                              isSelected ? 'bg-[var(--ob-inner-selected-bg-strong)] text-[var(--ob-text-heading)]' : 'bg-white/5 text-[#F0DACF] group-hover:text-white'
-                            }`}
-                          >
-                            <Icon size={16} strokeWidth={2} aria-hidden="true" />
-                          </div>
-                          <div
-                            className={`w-[20px] h-[20px] rounded-[6px] flex items-center justify-center transition-colors ${
-                              isSelected ? 'bg-[var(--ob-text-heading)] text-[var(--ob-inner-bg)]' : 'border border-[rgba(20,17,15,0.2)] bg-white/80 group-hover:border-[rgba(20,17,15,0.38)]'
-                            }`}
-                          >
-                            {isSelected && <Check size={12} strokeWidth={2.8} aria-hidden="true" />}
-                          </div>
-                        </div>
-                        <div className="flex flex-col gap-[2px]">
-                          <span className="t-label font-semibold transition-colors text-[#FFF5EE]">
-                            {item.title}
-                          </span>
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
+                  ].map((item, idx, arr) => (
+                    <OnbChoiceRow
+                      key={item.id}
+                      selected={primaryFrustration === item.id}
+                      height={52}
+                      divider={idx < arr.length - 1}
+                      onClick={() => handleSelectFrustration(item.id)}
+                    >
+                      <span className="block truncate">{item.title}</span>
+                    </OnbChoiceRow>
+                  ))}
+                </OnbRowGroup>
               )}
 
               {/* ------------------------------------------------------------- */}
-              {/* STEP 2: WHAT DO YOU WANT TO ACHIEVE (FEATURE BLUEPRINT MODAL) */}
+              {/* STEP 2: STRATEGIC GOAL (Pure Text + Quiet Preview Action)     */}
               {/* ------------------------------------------------------------- */}
               {currentStep === 2 && (
-                <div className="flex flex-col gap-[var(--ob-gap)] w-full">
-                  <div className="grid grid-cols-2 gap-[var(--ob-grid-gap)]">
-                    {[
-                      {
-                        id: 'goal_structure_processes' as const,
-                        icon: Building2,
-                        badge: isAr ? 'تنظيم وهيكلة' : isFr ? 'Organisation & Clarté' : 'Structure & Workflows',
-                        title: isAr ? 'هيكلة النشاط والعمليات اليومية' : isFr ? 'Structurer mon activité & mes flux' : 'Structuring Your Business & Workflows',
-                        summary: isAr
-                          ? 'توحيد ملفات الزبائن، مساحات عمل مركزية ومتابعة دقيقة دون تشتت إداري.'
-                          : isFr
-                          ? 'Standardisation des flux, fiches clients unifiées et pilotage centralisé sans dispersion.'
-                          : 'Standardize workflows, unified customer records & centralized control without clutter.',
-                      },
-                      {
-                        id: 'goal_connect_team' as const,
-                        icon: Users,
-                        badge: isAr ? 'تنسيق الفريق والصلاحيات' : isFr ? 'Équipe & Multi-rôles' : 'Team & Roles',
-                        title: isAr ? 'ربط وتنسيق فريق العمل' : isFr ? 'Connecter & coordonner mon équipe' : 'Connecting & Coordinating My Team',
-                        summary: isAr
-                          ? 'مساحات مخصصة لكل دور (المسؤول، الصندوق، الميدان، المحاسبة)، كود PIN وسجل العمليات.'
-                          : isFr
-                          ? 'Espaces dédiés par rôle (Gérant, Caisse, Terrain, Compta), bascule rapide par code PIN et journal d’audit.'
-                          : 'Role-based workspaces (Manager, Cashier, Field, Accounting), fast PIN codes & operator audit logs.',
-                      },
-                      {
-                        id: 'goal_secure_cashflow' as const,
-                        icon: Receipt,
-                        badge: isAr ? 'المالية والمطابقة' : isFr ? 'Finances & Rapprochement' : 'Cashflow & Treasury',
-                        title: isAr ? 'تأمين المقابيض والسيولة المالية' : isFr ? 'Sécuriser mes encaissements & trésorerie' : 'Securing Cashflow & Daily Revenue',
-                        summary: isAr
-                          ? 'إغلاق الصندوق اليومي Z، قبول الدفع المتعدد (نقداً، بريدي موب، CIB) والرسم الجبائي.'
-                          : isFr
-                          ? 'Clôture journalière de caisse (Z), encaissements multi-canaux (Espèces, BaridiMob, CIB) et timbre fiscal.'
-                          : 'Daily cash drawer Z-reports, multi-tender payments (Cash, BaridiMob, CIB) and fiscal compliance.',
-                      },
-                      {
-                        id: 'goal_client_retention' as const,
-                        icon: TrendingUp,
-                        badge: isAr ? 'الولاء ومؤشرات الأداء' : isFr ? 'Fidélisation & Croissance' : 'Retention & Growth',
-                        title: isAr ? 'تعزيز ولاء الزبائن والنمو' : isFr ? 'Fidéliser mes clients & croissance' : 'Customer Retention & Growth',
-                        summary: isAr
-                          ? 'سجل كامل للتعاملات، تنبيهات استباقية للعملاء ومتابعة مباشرة للأداء.'
-                          : isFr
-                          ? 'Historique complet des interactions, alertes proactives et suivi de performance en direct.'
-                          : 'Complete interaction history, smart reminders, and live business health insights.',
-                      },
-                    ].map((goal, idx) => {
-                      const isSelected = selectedGoalId === goal.id;
-                      const Icon = goal.icon;
-                      return (
-                        <div
-                          key={goal.id}
-                          data-sq="card"
-                          data-sq-border="solid"
+                <OnbRowGroup
+                  role="group"
+                  style={{ '--cascade-idx': 2, '--cascade-step': '24ms' } as React.CSSProperties}
+                  className="onb-cascade-item"
+                >
+                  {[
+                    {
+                      id: 'goal_structure_processes' as const,
+                      title: isAr ? 'هيكلة النشاط والعمليات اليومية' : isFr ? 'Structurer mon activité & mes flux' : 'Structuring Your Business & Workflows',
+                    },
+                    {
+                      id: 'goal_connect_team' as const,
+                      title: isAr ? 'ربط وتنسيق فريق العمل' : isFr ? 'Connecter & coordonner mon équipe' : 'Connecting & Coordinating My Team',
+                    },
+                    {
+                      id: 'goal_secure_cashflow' as const,
+                      title: isAr ? 'تأمين المقابيض والسيولة المالية' : isFr ? 'Sécuriser mes encaissements & trésorerie' : 'Securing Cashflow & Daily Revenue',
+                    },
+                    {
+                      id: 'goal_client_retention' as const,
+                      title: isAr ? 'تعزيز ولاء الزبائن والنمو' : isFr ? 'Fidéliser mes clients & croissance' : 'Customer Retention & Growth',
+                    },
+                  ].map((goal, idx, arr) => {
+                    const isSelected = selectedGoalId === goal.id;
+                    return (
+                      <div
+                        key={goal.id}
+                        className={`relative flex items-center min-h-[56px] w-full transition-colors ${
+                          isSelected ? 'bg-[var(--onb-selected)]' : 'hover:bg-[var(--onb-hover)]'
+                        } ${
+                          idx < arr.length - 1
+                            ? 'after:content-[""] after:absolute after:inset-inline-start-[20px] after:inset-inline-end-0 after:bottom-0 after:h-px after:bg-[var(--onb-hairline)] after:pointer-events-none'
+                            : ''
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          aria-pressed={isSelected}
                           onClick={() => handleConfirmGoalAndContinue(goal.id)}
-                          style={{ '--cascade-idx': idx + 3, '--cascade-step': '52ms' } as React.CSSProperties}
-                          className={`onb-cascade-item p-[var(--ob-card-pad)] rounded-[var(--r-card,16px)] transition-[background-color,border-color,color,transform] duration-200 ease-out flex flex-col justify-between gap-[clamp(4px,0.8dvh,8px)] cursor-pointer group hover:scale-[1.015] active:scale-[0.99] min-w-0 ${
-                            isSelected
-                              ? 'bg-[var(--ob-inner-selected-bg)] [--sq-stroke:var(--ob-inner-selected-border)]'
-                              : 'bg-white/[0.04] [--sq-stroke:rgba(255,255,255,0.08)] hover:[--sq-stroke:rgba(255,255,255,0.2)] hover:bg-white/[0.07]'
-                          }`}
+                          className="flex-1 min-w-0 min-h-[56px] ps-5 pe-3 text-start flex items-center bg-transparent border-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--onb-ink)] focus-visible:outline-offset-[-2px]"
                         >
-                          <div className="flex flex-col gap-[clamp(4px,0.7dvh,8px)]">
-                            <div className="flex items-center justify-between gap-[var(--s2,8px)]">
-                              <div
-                                data-sq="ctl-sm"
-                                data-sq-border="none"
-                                className={`w-[clamp(26px,3.6dvh,32px)] h-[clamp(26px,3.6dvh,32px)] rounded-[var(--r-ctl-sm,10px)] flex items-center justify-center transition-colors ${
-                                  isSelected ? 'bg-[var(--ob-inner-selected-bg-strong)] text-[var(--ob-text-heading)]' : 'bg-white/5 text-[#F0DACF] group-hover:text-white'
-                                }`}
-                              >
-                                <Icon size={20} strokeWidth={1.8} aria-hidden="true" />
-                              </div>
-                              <span className="inline-flex items-center h-[var(--badge-h,22px)] px-[var(--pill-px,10px)] t-small text-[var(--text-dark-2,#A99E92)] rounded-full bg-white/[0.08] truncate">
-                                {goal.badge}
-                              </span>
-                            </div>
-                            <h3 className="t-label font-semibold transition-colors text-[#FFF5EE]">
-                              {goal.title}
-                            </h3>
-                          </div>
-
-                          <div className="flex items-center gap-[var(--s2,8px)]">
-                            <button
-                              type="button"
-                              data-sq="ctl-sm"
-                              data-sq-border="solid"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                handleOpenGoalModal(goal.id);
-                              }}
-                              className="flex-1 h-[clamp(26px,3.6dvh,32px)] px-[var(--btn-sm-px,12px)] flex items-center justify-center gap-[var(--btn-sm-gap,6px)] rounded-[var(--r-ctl-sm,10px)] bg-white/5 hover:bg-white/10 text-[#F0DACF] hover:text-white t-btn [--sq-stroke:rgba(255,255,255,0.12)] hover:[--sq-stroke:rgba(255,255,255,0.25)] transition-all cursor-pointer group/btn"
-                            >
-                              <span className="inline-flex items-center justify-center shrink-0 text-[var(--ob-text-muted)] group-hover/btn:text-[var(--ob-text-heading)]"><Eye size={16} strokeWidth={2} aria-hidden="true" className="shrink-0" /></span>
-                              <span className="truncate">{isAr ? 'عرض المخطط التنفيذي' : isFr ? 'Voir le schéma directeur' : 'Inspect Blueprint'}</span>
-                            </button>
-                            <div
-                              className={`w-[clamp(26px,3.6dvh,32px)] h-[clamp(26px,3.6dvh,32px)] rounded-full flex items-center justify-center shrink-0 transition-colors ${
-                                isSelected ? 'bg-[var(--pri)] text-[var(--on-pri)]' : 'bg-white/10 text-[var(--text-dark-2)] group-hover:bg-white/20'
-                              }`}
-                              title={isAr ? 'اختيار ومتابعة' : isFr ? 'Sélectionner & continuer' : 'Select & continue'}
-                            >
-                              <ArrowRight size={20} strokeWidth={1.8} aria-hidden="true" className="group-hover:translate-x-0.5 transition-transform" />
-                            </div>
-                          </div>
+                          <span
+                            className={`text-[16px] leading-[22px] tracking-[-0.01em] text-[var(--onb-ink)] truncate ${
+                              isSelected ? 'font-medium' : 'font-normal'
+                            }`}
+                          >
+                            {goal.title}
+                          </span>
+                        </button>
+                        <div className="flex items-center gap-3 pe-5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleOpenGoalModal(goal.id);
+                            }}
+                            className="inline-flex items-center gap-0.5 text-[14px] leading-[20px] font-medium text-[var(--onb-ink-muted)] hover:text-[var(--onb-ink)] transition-colors cursor-pointer whitespace-nowrap"
+                          >
+                            <span>{isAr ? 'معاينة' : isFr ? 'Aperçu' : 'Preview'}</span>
+                            <ChevronRight
+                              size={15}
+                              strokeWidth={1.6}
+                              aria-hidden="true"
+                              className={isAr ? 'rotate-180' : ''}
+                            />
+                          </button>
+                          <OnbTrailingCheck selected={isSelected} />
                         </div>
-                      );
-                    })}
-                  </div>
-                </div>
+                      </div>
+                    );
+                  })}
+                </OnbRowGroup>
               )}
 
               {/* ------------------------------------------------------------- */}
-              {/* STEP 3: DAILY CUSTOMER & OPERATIONAL INTERACTION              */}
+              {/* STEP 3: DAILY CUSTOMER & OPERATIONAL INTERACTION (Pure Rows)  */}
               {/* ------------------------------------------------------------- */}
               {currentStep === 3 && (
-                <div className="grid grid-cols-2 gap-[var(--ob-grid-gap)] w-full">
+                <OnbRowGroup
+                  role="group"
+                  style={{ '--cascade-idx': 2, '--cascade-step': '24ms' } as React.CSSProperties}
+                  className="onb-cascade-item"
+                >
                   {[
                     {
                       id: 'walkin_pos' as const,
-                      icon: Utensils,
                       title: isAr ? 'صندوق سريع عند المنضدة' : isFr ? 'Caisse comptoir & Scan code' : 'Walk-in Counter & Fast POS',
-                      desc: isAr ? 'دفع فوري، طابعات إيصالات وحركة زبائن مستمرة' : isFr ? 'Vente directe, tickets de caisse & flux continu' : 'Direct sale checkout, thermal printer & barcode register',
                     },
                     {
                       id: 'appointment_schedule' as const,
-                      icon: Scissors,
                       title: isAr ? 'حجز مسبق وتوزيع كراسي' : isFr ? 'Rendez-vous & Fauteuils' : 'Reserved Appointments',
-                      desc: isAr ? 'صالونات، سبا، خدمات تجميل وجداول زمنية' : isFr ? 'Salons de coiffure, esthétique & créneaux dédiés' : 'Stylist columns, time slots & salon treatment cards',
                     },
                     {
                       id: 'membership_turnstile' as const,
-                      icon: Dumbbell,
-                      title: isAr ? 'اشتراكات دورية وبوابات NFC' : isFr ? "Abonnements & Accès NFC" : 'Memberships & Turnstiles',
-                      desc: isAr ? 'نوادي رياضية، حصص لياقة ومتابعة الاشتراكات' : isFr ? 'Salles de sport, abonnements mensuels & tourniquet' : 'Gym turnstile logs, active memberships & pass renewals',
+                      title: isAr ? 'اشتراكات دورية وبوابات NFC' : isFr ? 'Abonnements & Accès NFC' : 'Memberships & Turnstiles',
                     },
                     {
                       id: 'project_deliverables' as const,
-                      icon: Briefcase,
                       title: isAr ? 'عقود خدمات ومراحل عمل BAT' : isFr ? 'Projets, BAT & Livrables' : 'Retainers & Deliverables',
-                      desc: isAr ? 'وكالات إشهار، استشارات، وموافقة الزبون' : isFr ? 'Agences com, studios, validation client & jalons' : 'Agencies, studios, milestone approvals & deliverables',
                     },
                     {
                       id: 'patient_queue' as const,
-                      icon: Stethoscope,
                       title: isAr ? 'استشارات طبية وفرز المرضى' : isFr ? 'Consultations & Triage' : 'Medical Queue & Patients',
-                      desc: isAr ? 'عيادات، أطباء أسنان، تاريخ مرضي ووصفات' : isFr ? 'Cabinets médicaux, dossiers patients & ordonnances' : 'Clinics, dentists, clinical triage & digital prescriptions',
                     },
                     {
                       id: 'wholesale_dispatch' as const,
-                      icon: Truck,
                       title: isAr ? 'طلبيات جملة وشاحنات نقل' : isFr ? 'Commerce de gros & Livraisons' : 'Wholesale Orders & COD',
-                      desc: isAr ? 'توزيع B2B، مذكرات تسليم وتحصيل عند الاستلام' : isFr ? 'Distribution B2B, bons de livraison & flux COD' : 'B2B trading, warehouse manifests & cash on delivery',
                     },
-                  ].map((item, idx) => {
-                    const isSelected = dailyWorkflow === item.id;
-                    const Icon = item.icon;
-                    return (
-                      <button
-                        key={item.id}
-                        type="button"
-                        data-sq="card"
-                        data-sq-border="solid"
-                        onClick={() => handleSelectWorkflow(item.id)}
-                        style={{ '--cascade-idx': idx + 3, '--cascade-step': '48ms' } as React.CSSProperties}
-                        className={`onb-cascade-item flex flex-col text-start p-[var(--ob-card-pad)] rounded-[var(--r-card,16px)] transition-[background-color,border-color,color,transform] duration-200 ease-out cursor-pointer relative group hover:scale-[1.015] active:scale-[0.99] gap-[clamp(4px,0.8dvh,8px)] min-w-0 ${
-                          isSelected
-                            ? 'bg-[var(--ob-inner-selected-bg)] [--sq-stroke:var(--ob-inner-selected-border)]'
-                            : 'bg-white/[0.04] [--sq-stroke:rgba(255,255,255,0.08)] hover:[--sq-stroke:rgba(255,255,255,0.2)] hover:bg-white/[0.07]'
-                        }`}
-                      >
-                        <div className="flex items-center justify-between w-full">
-                          <div
-                            data-sq="ctl-sm"
-                            data-sq-border="none"
-                            className={`w-[clamp(26px,3.6dvh,32px)] h-[clamp(26px,3.6dvh,32px)] rounded-[var(--r-ctl-sm,10px)] flex items-center justify-center transition-colors ${
-                              isSelected ? 'bg-[var(--ob-inner-selected-bg-strong)] text-[var(--ob-text-heading)]' : 'bg-white/5 text-[#F0DACF] group-hover:text-white'
-                            }`}
-                          >
-                            <Icon size={16} strokeWidth={2} aria-hidden="true" />
-                          </div>
-                          <div
-                            className={`w-[20px] h-[20px] rounded-[6px] flex items-center justify-center transition-colors ${
-                              isSelected ? 'bg-[var(--ob-text-heading)] text-[var(--ob-inner-bg)]' : 'border border-[rgba(20,17,15,0.2)] bg-white/80 group-hover:border-[rgba(20,17,15,0.38)]'
-                            }`}
-                          >
-                            {isSelected && <Check size={12} strokeWidth={2.8} aria-hidden="true" />}
-                          </div>
-                        </div>
-                        <div className="flex flex-col gap-[2px]">
-                          <span className="t-label font-semibold transition-colors text-[#FFF5EE]">
-                            {item.title}
-                          </span>
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
+                  ].map((item, idx, arr) => (
+                    <OnbChoiceRow
+                      key={item.id}
+                      selected={dailyWorkflow === item.id}
+                      height={52}
+                      divider={idx < arr.length - 1}
+                      onClick={() => handleSelectWorkflow(item.id)}
+                    >
+                      <span className="block truncate">{item.title}</span>
+                    </OnbChoiceRow>
+                  ))}
+                </OnbRowGroup>
               )}
 
               {/* ------------------------------------------------------------- */}
-              {/* STEP 4: BUSINESS SIZE & WORKING HIERARCHY (ALL CATEGORIES)    */}
+              {/* STEP 4: BUSINESS SIZE & HEADCOUNT (Pure Text + Tabular Range) */}
               {/* ------------------------------------------------------------- */}
               {currentStep === 4 && (() => {
                 const langKey = (isAr ? 'ar' : isFr ? 'fr' : 'en') as 'en' | 'fr' | 'ar';
-
+                const tiers = [
+                  { id: 'solo' as const, tier: BUSINESS_SIZE_TIERS[0] },
+                  { id: 'small' as const, tier: BUSINESS_SIZE_TIERS[1] },
+                  { id: 'mid' as const, tier: BUSINESS_SIZE_TIERS[2] },
+                  { id: 'large' as const, tier: BUSINESS_SIZE_TIERS[3] },
+                ];
                 return (
-                  <div className="flex flex-col gap-[var(--ob-gap)] w-full">
-                    <div className="grid grid-cols-2 gap-[var(--ob-grid-gap)] w-full">
-                      {[
-                        {
-                          id: 'solo' as const,
-                          icon: Laptop,
-                          title: BUSINESS_SIZE_TIERS[0].label[langKey],
-                          badge: BUSINESS_SIZE_TIERS[0].headcountRange[langKey],
-                          desc: BUSINESS_SIZE_TIERS[0].subtitle[langKey],
-                        },
-                        {
-                          id: 'small' as const,
-                          icon: Users,
-                          title: BUSINESS_SIZE_TIERS[1].label[langKey],
-                          badge: BUSINESS_SIZE_TIERS[1].headcountRange[langKey],
-                          desc: BUSINESS_SIZE_TIERS[1].subtitle[langKey],
-                        },
-                        {
-                          id: 'mid' as const,
-                          icon: Building2,
-                          title: BUSINESS_SIZE_TIERS[2].label[langKey],
-                          badge: BUSINESS_SIZE_TIERS[2].headcountRange[langKey],
-                          desc: BUSINESS_SIZE_TIERS[2].subtitle[langKey],
-                        },
-                        {
-                          id: 'large' as const,
-                          icon: Building,
-                          title: BUSINESS_SIZE_TIERS[3].label[langKey],
-                          badge: BUSINESS_SIZE_TIERS[3].headcountRange[langKey],
-                          desc: BUSINESS_SIZE_TIERS[3].subtitle[langKey],
-                        },
-                      ].map((item, idx) => {
-                        const isSelected = teamScale === item.id;
-                        const Icon = item.icon;
-                        return (
-                          <button
-                            key={item.id}
-                            type="button"
-                            data-testid={`onb-size-${item.id}`}
-                            data-sq="card"
-                            data-sq-border="solid"
-                            onMouseEnter={() => setHoveredTeamScale(item.id)}
-                            onFocus={() => setHoveredTeamScale(item.id)}
-                            onMouseLeave={() => setHoveredTeamScale(null)}
-                            onClick={() => handleSelectTeamScale(item.id)}
-                            style={{ '--cascade-idx': idx + 3, '--cascade-step': '52ms' } as React.CSSProperties}
-                            className={`onb-cascade-item flex flex-col text-start p-[var(--ob-card-pad)] rounded-[var(--r-card,16px)] transition-[background-color,border-color,color,transform] duration-200 ease-out cursor-pointer relative group hover:scale-[1.015] active:scale-[0.99] gap-[clamp(4px,0.8dvh,8px)] min-w-0 ${
-                              isSelected
-                                ? 'bg-[var(--ob-inner-selected-bg)] [--sq-stroke:var(--ob-inner-selected-border)]'
-                                : 'bg-white/[0.04] [--sq-stroke:rgba(255,255,255,0.08)] hover:[--sq-stroke:rgba(255,255,255,0.2)] hover:bg-white/[0.07]'
-                            }`}
-                          >
-                            <div className="flex items-center justify-between w-full">
-                              <div
-                                data-sq="ctl-sm"
-                                data-sq-border="none"
-                                className={`w-[clamp(26px,3.6dvh,32px)] h-[clamp(26px,3.6dvh,32px)] rounded-[var(--r-ctl-sm,10px)] flex items-center justify-center transition-colors ${
-                                  isSelected ? 'bg-[var(--ob-inner-selected-bg-strong)] text-[var(--ob-text-heading)]' : 'bg-white/5 text-[#F0DACF] group-hover:text-white'
-                                }`}
-                              >
-                                <Icon size={16} strokeWidth={2} aria-hidden="true" />
-                              </div>
-                              <span
-                                className={`t-cap font-semibold tabular-nums transition-colors ${
-                                  isSelected
-                                    ? 'text-[var(--ob-text-heading)]'
-                                    : 'text-[var(--text-dark-2,#A99E92)]'
-                                }`}
-                              >
-                                {item.badge}
-                              </span>
-                            </div>
-                            <div className="flex flex-col gap-[2px]">
-                              <span className="t-label font-semibold transition-colors text-[#FFF5EE]">
-                                {item.title}
-                              </span>
-                            </div>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
+                  <OnbRowGroup
+                    role="group"
+                    style={{ '--cascade-idx': 2, '--cascade-step': '24ms' } as React.CSSProperties}
+                    className="onb-cascade-item"
+                  >
+                    {tiers.map(({ id, tier }, idx) => (
+                      <OnbChoiceRow
+                        key={id}
+                        data-testid={`onb-size-${id}`}
+                        selected={teamScale === id}
+                        height={56}
+                        divider={idx < tiers.length - 1}
+                        onMouseEnter={() => setHoveredTeamScale(id)}
+                        onFocus={() => setHoveredTeamScale(id)}
+                        onMouseLeave={() => setHoveredTeamScale(null)}
+                        onClick={() => handleSelectTeamScale(id)}
+                        trailing={
+                          <span className="tabular-nums text-[15px] text-[var(--onb-ink-muted)]">
+                            {tier.headcountRange[langKey]}
+                          </span>
+                        }
+                      >
+                        <span className="block truncate">{tier.label[langKey]}</span>
+                      </OnbChoiceRow>
+                    ))}
+                  </OnbRowGroup>
                 );
               })()}
 
               {/* ------------------------------------------------------------- */}
-              {/* STEP 5: PRIMARY PAYMENT & SETTLEMENT FLOW                     */}
+              {/* STEP 5: PRIMARY PAYMENT & SETTLEMENT FLOW (Pure Text Rows)    */}
               {/* ------------------------------------------------------------- */}
               {currentStep === 5 && (
-                <div className="grid grid-cols-2 gap-[var(--ob-grid-gap)] w-full">
+                <OnbRowGroup
+                  role="group"
+                  style={{ '--cascade-idx': 2, '--cascade-step': '24ms' } as React.CSSProperties}
+                  className="onb-cascade-item"
+                >
                   {[
                     {
                       id: 'pos_cash' as const,
-                      icon: Receipt,
                       title: isAr ? 'نقداً وبريدي موب بالصندوق' : isFr ? 'Espèces & BaridiMob au comptoir' : 'Instant Cash & BaridiMob',
-                      desc: isAr ? 'إيصالات حرارية سريعة، دروج الصندوق والتحصيل المباشر' : isFr ? 'Tickets thermiques en DZD, tiroir caisse & clôture Z' : 'Thermal receipts in DZD, cash drawer & daily Z-reports',
                     },
                     {
                       id: 'b2b_tva' as const,
-                      icon: FileText,
                       title: isAr ? 'فواتير رسمية B2B مع الضريبة' : isFr ? 'Factures B2B (TVA & Timbre)' : 'Official B2B Invoices & TVA',
-                      desc: isAr ? 'سجل تجاري، رقم جبائي NIF، وسندات التسليم القانونية' : isFr ? 'Mentions légales (RC, NIF, NIS), timbre & retenue' : 'Algerian fiscal compliance, RC, NIF, NIS & tax stamps',
                     },
                     {
                       id: 'ccp_postal' as const,
-                      icon: CreditCard,
                       title: isAr ? 'حوالات بريدية CCP وصكوك SFP 01' : isFr ? 'Virements CCP & Mandats SFP 01' : 'Postal CCP & SFP 01 Slips',
-                      desc: isAr ? 'تحويل المبالغ كتابة بالحروف العربية وأختام البريد' : isFr ? 'Chiffres en lettres arabes légaux & bordereaux PTT' : 'Automated Arabic legal amount in words & PTT stamps',
                     },
                     {
                       id: 'recurring_retainer' as const,
-                      icon: ShieldCheck,
                       title: isAr ? 'أقساط، ودائع ضمان واشتراكات' : isFr ? 'Acomptes, Cautions & Forfaits' : 'Installments & Escrows',
-                      desc: isAr ? 'إيداعات تأمين القاعات، أقساط دورات أو دفعات مسبقة' : isFr ? 'Dépôts de garantie, règlements échelonnés & forfaits' : 'Caution deposits, multi-tranche billing & retainers',
                     },
-                  ].map((item, idx) => {
-                    const isSelected = settlementStyle === item.id;
-                    const Icon = item.icon;
-                    return (
-                      <button
-                        key={item.id}
-                        type="button"
-                        data-sq="card"
-                        data-sq-border="solid"
-                        onClick={() => handleSelectSettlement(item.id)}
-                        style={{ '--cascade-idx': idx + 3, '--cascade-step': '52ms' } as React.CSSProperties}
-                        className={`onb-cascade-item flex flex-col text-start p-[var(--ob-card-pad)] rounded-[var(--r-card,16px)] transition-[background-color,border-color,color,transform] duration-200 ease-out cursor-pointer relative group hover:scale-[1.015] active:scale-[0.99] gap-[clamp(4px,0.8dvh,8px)] min-w-0 ${
-                          isSelected
-                            ? 'bg-[var(--ob-inner-selected-bg)] [--sq-stroke:var(--ob-inner-selected-border)]'
-                            : 'bg-white/[0.04] [--sq-stroke:rgba(255,255,255,0.08)] hover:[--sq-stroke:rgba(255,255,255,0.2)] hover:bg-white/[0.07]'
-                        }`}
-                      >
-                        <div className="flex items-center justify-between w-full">
-                          <div
-                            data-sq="ctl-sm"
-                            data-sq-border="none"
-                            className={`w-[clamp(26px,3.6dvh,32px)] h-[clamp(26px,3.6dvh,32px)] rounded-[var(--r-ctl-sm,10px)] flex items-center justify-center transition-colors ${
-                              isSelected ? 'bg-[var(--ob-inner-selected-bg-strong)] text-[var(--ob-text-heading)]' : 'bg-white/5 text-[#F0DACF] group-hover:text-white'
-                            }`}
-                          >
-                            <Icon size={16} strokeWidth={2} aria-hidden="true" />
-                          </div>
-                          <div
-                            className={`w-[20px] h-[20px] rounded-[6px] flex items-center justify-center transition-colors ${
-                              isSelected ? 'bg-[var(--ob-text-heading)] text-[var(--ob-inner-bg)]' : 'border border-[rgba(20,17,15,0.2)] bg-white/80 group-hover:border-[rgba(20,17,15,0.38)]'
-                            }`}
-                          >
-                            {isSelected && <Check size={12} strokeWidth={2.8} aria-hidden="true" />}
-                          </div>
-                        </div>
-                        <div className="flex flex-col gap-[2px]">
-                          <span className="t-label font-semibold transition-colors text-[#FFF5EE]">
-                            {item.title}
-                          </span>
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
+                  ].map((item, idx, arr) => (
+                    <OnbChoiceRow
+                      key={item.id}
+                      selected={settlementStyle === item.id}
+                      height={56}
+                      divider={idx < arr.length - 1}
+                      onClick={() => handleSelectSettlement(item.id)}
+                    >
+                      <span className="block truncate">{item.title}</span>
+                    </OnbChoiceRow>
+                  ))}
+                </OnbRowGroup>
               )}
 
               {/* ------------------------------------------------------------- */}
-              {/* STEP 6: SPECIFIC BUSINESS DOMAIN & 160+ CATALOG SEARCH        */}
+              {/* STEP 6: TRADE SEARCH (Single Container + Unfolding Match Rows)*/}
               {/* ------------------------------------------------------------- */}
               {currentStep === 6 && (
-                <div className="flex flex-col items-center w-full max-w-[600px] mx-auto gap-[clamp(16px,2.4dvh,24px)]">
+                <OnbRowGroup
+                  style={{ '--cascade-idx': 2, '--cascade-step': '24ms' } as React.CSSProperties}
+                  className="onb-cascade-item"
+                >
                   <div
-                    data-sq="ctl"
-                    data-sq-border="solid"
-                    style={{ '--cascade-idx': 3, '--cascade-step': '46ms' } as React.CSSProperties}
-                    className="onb-cascade-item relative w-full h-[clamp(50px,6.2dvh,58px)] rounded-[var(--r-ctl,14px)] bg-white/[0.05] [--sq-stroke:rgba(255,255,255,0.15)] focus-within:[--sq-stroke:var(--pri)] flex items-center px-[var(--s4,16px)] gap-[var(--s3,12px)]"
+                    className={`relative flex items-center gap-3 min-h-[56px] px-5 ${
+                      catalogSearchQuery.trim().length > 0
+                        ? 'after:content-[""] after:absolute after:inset-inline-start-[20px] after:inset-inline-end-0 after:bottom-0 after:h-px after:bg-[var(--onb-hairline)] after:pointer-events-none'
+                        : ''
+                    }`}
                   >
-                    <span className="inline-flex items-center justify-center shrink-0 text-[var(--ob-text-muted,#4A3E38)]">
-                      <Search size={20} strokeWidth={1.8} aria-hidden="true" className="pointer-events-none shrink-0" />
-                    </span>
+                    <Search
+                      size={16}
+                      strokeWidth={1.6}
+                      aria-hidden="true"
+                      className="text-[var(--onb-ink-muted)] shrink-0"
+                    />
                     <input
                       type="text"
                       value={catalogSearchQuery}
@@ -3915,172 +3754,108 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
                       }}
                       placeholder={
                         isAr
-                          ? 'ابحث عن نشاطك: صيدلية، عيادة أسنان، مطعم، صالون، وكالة، مقاولات...'
+                          ? 'ابحث عن نشاطك...'
                           : isFr
-                          ? 'Recherchez votre métier : cabinet dentaire, imprimerie, agence, salle de sport...'
-                          : 'Search trade: dental clinic, bakery, gym, agency, farm, auto repair...'
+                          ? 'Rechercher votre métier…'
+                          : 'Search your trade…'
                       }
-                      className="flex-1 min-w-0 bg-transparent border-0 t-body text-[#FAF5F0] placeholder-[var(--ob-text-muted,#CBB6A8)]/60 outline-none"
+                      className="onb-form-input"
                     />
                     {catalogSearchQuery && (
                       <button
                         type="button"
                         onClick={() => setCatalogSearchQuery('')}
                         aria-label={isAr ? 'مسح' : isFr ? 'Effacer' : 'Clear'}
-                        className="text-[var(--ob-text-muted,#CBB6A8)] hover:text-white p-[var(--s1,4px)] t-small cursor-pointer shrink-0"
+                        className="p-1 text-[var(--onb-ink-muted)] hover:text-[var(--onb-ink)] transition-colors cursor-pointer shrink-0"
                       >
-                        ✕
+                        <X size={14} strokeWidth={1.8} aria-hidden="true" />
                       </button>
                     )}
                   </div>
 
-                  {/* Appear only once user types: 1 up to 3 closest matching trade cards */}
                   {catalogSearchQuery.trim().length > 0 && (
-                    <div className="flex flex-col gap-[clamp(10px,1.4dvh,14px)] w-full">
-                      {topTradeMatches.length > 0 ? (
-                        topTradeMatches.map((trade, idx) => {
-                          const isSelected = selectedTradeId === trade.id;
-                          const title = isAr ? trade.name.ar : isFr ? trade.name.fr : trade.name.en;
-                          const badgeText = isAr ? trade.badge.ar : isFr ? trade.badge.fr : trade.badge.en;
-                          return (
-                            <button
-                              key={trade.id}
-                              type="button"
-                              data-trade-id={trade.id}
-                              data-sq="card"
-                              data-sq-border="solid"
-                              onClick={() => handleSelectTrade(trade)}
-                              style={{ '--cascade-idx': idx, '--cascade-step': '38ms' } as React.CSSProperties}
-                              className={`onb-cascade-item w-full flex items-center justify-between gap-[var(--s3,12px)] px-[clamp(16px,2vw,20px)] py-[clamp(13px,1.8dvh,16px)] rounded-[var(--r-card,16px)] text-start transition-[background-color,border-color,transform] duration-150 ease-out cursor-pointer group active:scale-[0.99] ${
-                                isSelected
-                                  ? 'bg-[var(--ob-inner-selected-bg)] [--sq-stroke:var(--ob-inner-selected-border)]'
-                                  : 'bg-white/[0.04] [--sq-stroke:rgba(255,255,255,0.1)] hover:[--sq-stroke:rgba(255,255,255,0.26)] hover:bg-white/[0.07]'
-                              }`}
-                            >
-                              <div className="flex flex-col gap-[3px] min-w-0">
-                                <span className="t-label font-semibold text-[#FFF5EE] truncate">
-                                  {title}
-                                </span>
-                                <span className="t-cap text-[var(--ob-text-muted,#CBB6A8)] truncate">
-                                  {badgeText}
-                                </span>
-                              </div>
-                              <div
-                                className={`w-[24px] h-[24px] rounded-full flex items-center justify-center shrink-0 transition-colors ${
-                                  isSelected
-                                    ? 'bg-[var(--ob-text-heading)] text-[var(--ob-inner-bg)]'
-                                    : 'bg-white/[0.06] text-[var(--ob-text-muted,#CBB6A8)] group-hover:text-[var(--ob-text-heading)]'
-                                }`}
-                              >
-                                {isSelected ? (
-                                  <Check size={14} strokeWidth={2.6} aria-hidden="true" />
-                                ) : (
-                                  <ArrowRight
-                                    size={14}
-                                    strokeWidth={2}
-                                    aria-hidden="true"
-                                    className={isAr ? 'rotate-180' : ''}
-                                  />
-                                )}
-                              </div>
-                            </button>
-                          );
-                        })
-                      ) : (
-                        <button
-                          type="button"
-                          data-sq="card"
-                          data-sq-border="solid"
-                          onClick={() => {
-                            const query = catalogSearchQuery.trim();
-                            handleSelectTrade({
-                              id: `custom_${Date.now()}`,
-                              category: 'project_milestone',
-                              name: { fr: query, ar: query, en: query },
-                              badge: { fr: 'Sur mesure', ar: 'مخصص', en: 'Custom' },
-                              keywords: [query.toLowerCase()],
-                            });
-                          }}
-                          className="onb-cascade-item w-full flex items-center justify-between gap-[var(--s3,12px)] px-[clamp(16px,2vw,20px)] py-[clamp(13px,1.8dvh,16px)] rounded-[var(--r-card,16px)] text-start bg-white/[0.04] [--sq-stroke:rgba(255,255,255,0.12)] hover:[--sq-stroke:rgba(255,255,255,0.28)] hover:bg-white/[0.07] transition-[background-color,border-color,transform] duration-150 ease-out cursor-pointer group active:scale-[0.99]"
-                        >
-                          <div className="flex flex-col gap-[3px] min-w-0">
-                            <span className="t-label font-semibold text-[#FFF5EE] truncate">
-                              {catalogSearchQuery.trim()}
-                            </span>
-                            <span className="t-cap text-[var(--ob-text-muted,#CBB6A8)] truncate">
-                              {isAr
-                                ? 'متابعة بهذا النشاط المخصص'
-                                : isFr
-                                ? 'Continuer avec cette activité personnalisée'
-                                : 'Continue with this custom trade'}
-                            </span>
-                          </div>
-                          <div className="w-[24px] h-[24px] rounded-full flex items-center justify-center shrink-0 bg-white/[0.06] text-[var(--ob-text-muted,#CBB6A8)] group-hover:text-[var(--ob-text-heading)]">
-                            <ArrowRight
-                              size={14}
-                              strokeWidth={2}
-                              aria-hidden="true"
-                              className={isAr ? 'rotate-180' : ''}
-                            />
-                          </div>
-                        </button>
-                      )}
-                    </div>
+                    topTradeMatches.length > 0 ? (
+                      topTradeMatches.map((trade, idx, arr) => {
+                        const isSelected = selectedTradeId === trade.id;
+                        const title = isAr ? trade.name.ar : isFr ? trade.name.fr : trade.name.en;
+                        return (
+                          <OnbChoiceRow
+                            key={trade.id}
+                            data-trade-id={trade.id}
+                            selected={isSelected}
+                            height={52}
+                            divider={idx < arr.length - 1}
+                            onClick={() => handleSelectTrade(trade)}
+                          >
+                            <span className="block truncate">{title}</span>
+                          </OnbChoiceRow>
+                        );
+                      })
+                    ) : (
+                      <OnbChoiceRow
+                        selected={false}
+                        height={52}
+                        divider={false}
+                        onClick={() => {
+                          const query = catalogSearchQuery.trim();
+                          handleSelectTrade({
+                            id: `custom_${Date.now()}`,
+                            category: 'project_milestone',
+                            name: { fr: query, ar: query, en: query },
+                            badge: { fr: 'Sur mesure', ar: 'مخصص', en: 'Custom' },
+                            keywords: [query.toLowerCase()],
+                          });
+                        }}
+                      >
+                        <span className="block truncate">{catalogSearchQuery.trim()}</span>
+                      </OnbChoiceRow>
+                    )
                   )}
-                </div>
+                </OnbRowGroup>
               )}
 
               {/* ------------------------------------------------------------- */}
-              {/* STEP 7: HOW DID YOU HEAR ABOUT ATRIUM? (DISTINCT ICONS GRID)  */}
+              {/* STEP 7: REFERRAL SOURCE (Unified 2-Col Pure Text Hairlines)   */}
               {/* ------------------------------------------------------------- */}
               {currentStep === 7 && (
-                <div className="w-full">
-                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-[var(--ob-grid-gap)]">
-                    {REFERRAL_SOURCES.map((src, idx) => {
-                      const isSelected = referralSource === src.id;
-                      const label = isAr ? src.labelAr : isFr ? src.labelFr : src.labelEn;
-                      const SourceIcon = src.icon;
-                      return (
-                        <button
-                          key={src.id}
-                          type="button"
-                          data-sq="ctl"
-                          data-sq-border="solid"
-                          data-referral-id={src.id}
-                          onClick={() => handleSelectReferral(src.id)}
-                          style={{ '--cascade-idx': idx + 3, '--cascade-step': '36ms' } as React.CSSProperties}
-                          className={`onb-cascade-item flex items-center gap-[var(--s3,12px)] p-[var(--ob-card-pad)] rounded-[var(--r-ctl,12px)] t-label transition-[background-color,border-color,color,transform] duration-200 ease-out cursor-pointer hover:scale-[1.015] active:scale-[0.99] min-w-0 ${
-                            isSelected
-                              ? 'bg-[var(--ob-inner-selected-bg)] [--sq-stroke:var(--ob-inner-selected-border)] text-[#FAF5F0]'
-                              : 'bg-white/[0.04] [--sq-stroke:rgba(255,255,255,0.08)] text-[#F0DACF] hover:[--sq-stroke:rgba(255,255,255,0.2)] hover:text-white'
-                          }`}
-                        >
-                          <span
-                            data-sq="ctl-sm"
-                            data-sq-border="none"
-                            className={`w-[var(--btn-sm-h,32px)] h-[var(--btn-sm-h,32px)] rounded-[var(--r-ctl-sm,10px)] flex items-center justify-center shrink-0 transition-colors ${
-                              isSelected
-                                ? 'bg-[var(--ob-inner-selected-bg-strong)] text-[var(--ob-text-heading)]'
-                                : 'bg-white/[0.06] text-[#F0DACF]'
-                            }`}
-                          >
-                            <SourceIcon size={16} strokeWidth={2} aria-hidden="true" />
-                          </span>
-                          <span className="truncate">{label}</span>
-                          {isSelected && <Check size={16} strokeWidth={2} aria-hidden="true" className="ms-auto shrink-0" />}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
+                <OnbRowGroup
+                  twoColumn
+                  role="group"
+                  style={{ '--cascade-idx': 2, '--cascade-step': '24ms' } as React.CSSProperties}
+                  className="onb-cascade-item"
+                >
+                  {REFERRAL_SOURCES.map((src) => {
+                    const isSelected = referralSource === src.id;
+                    const label = isAr ? src.labelAr : isFr ? src.labelFr : src.labelEn;
+                    const SrcIcon = src.icon;
+                    return (
+                      <OnbChoiceRow
+                        key={src.id}
+                        data-referral-id={src.id}
+                        selected={isSelected}
+                        height={52}
+                        divider
+                        leadingIcon={<SrcIcon size={17} strokeWidth={1.6} aria-hidden={true} />}
+                        onClick={() => handleSelectReferral(src.id)}
+                      >
+                        <span className="block truncate text-[15px]">{label}</span>
+                      </OnbChoiceRow>
+                    );
+                  })}
+                </OnbRowGroup>
               )}
 
               {/* ------------------------------------------------------------- */}
               {/* STAGE 08: OBLIGATORY — 16 CATEGORY CARDS + ILLUSTRATED MODAL  */}
               {/* ------------------------------------------------------------- */}
               {currentStep === 8 && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-[var(--s3,12px)] w-full pb-2">
-                  {orderedStep8Categories.map((cat, idx) => {
+                <OnbRowGroup
+                  twoColumn
+                  testId="onb-categories-group"
+                  style={{ '--cascade-idx': 3, '--cascade-step': '24ms' } as React.CSSProperties}
+                  className="onb-cascade-item"
+                >
+                  {orderedStep8Categories.map((cat) => {
                     const isSelected = manualCategoryOverride === cat;
                     const isRecommended = hasDiscoveryCategorySignal && derivedCategory === cat;
                     const sector = CATEGORY_SECTOR_CONTEXT[cat];
@@ -4093,141 +3868,147 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
                     };
 
                     return (
-                      <article
+                      <OnbChoiceRow
                         key={cat}
+                        height={56}
+                        selected={isSelected}
+                        hideCheckSlot
                         data-testid={`onb-cat-card-${cat}`}
-                        data-sq="card"
-                        data-sq-border="solid"
-                        role="button"
-                        tabIndex={0}
-                        aria-pressed={isSelected}
                         onPointerEnter={() => preloadCategoryShowcasePhoto(cat)}
                         onFocus={() => preloadCategoryShowcasePhoto(cat)}
                         onClick={handleOpenCategory}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter' || e.key === ' ') {
-                            e.preventDefault();
-                            handleOpenCategory();
-                          }
-                        }}
-                        style={{ '--cascade-idx': idx + 3, '--cascade-step': '28ms' } as React.CSSProperties}
-                        className={`onb-cascade-item flex flex-col justify-between gap-[var(--s3,12px)] p-[var(--s4,16px)] rounded-[var(--r-card,16px)] text-start cursor-pointer group min-w-0 min-h-[116px] ${
-                          isSelected
-                            ? 'bg-[var(--ob-inner-selected-bg)] [--sq-stroke:var(--ob-inner-selected-border)]'
-                            : 'bg-white/[0.04] [--sq-stroke:rgba(255,255,255,0.1)] hover:[--sq-stroke:rgba(255,255,255,0.24)] hover:bg-white/[0.065]'
-                        }`}
-                      >
-                        <div className="flex items-start justify-between gap-[var(--s2,8px)]">
-                          <div
-                            className={`w-[42px] h-[42px] rounded-[12px] flex items-center justify-center shrink-0 border transition-colors ${
-                              isSelected
-                                ? 'bg-[rgba(15,13,11,0.08)] border-[rgba(15,13,11,0.20)] text-[var(--ob-text-heading,#0F0D0B)]'
-                                : 'bg-[rgba(15,13,11,0.04)] border-[rgba(15,13,11,0.08)] text-[var(--ob-text-heading,#0F0D0B)] group-hover:bg-[rgba(15,13,11,0.07)] group-hover:border-[rgba(15,13,11,0.18)]'
-                            }`}
-                          >
-                            <SimpleIcon size={20} strokeWidth={1.75} aria-hidden={true} />
-                          </div>
-
-                          {isSelected ? (
-                            <span
-                              aria-label={isAr ? 'محدد' : isFr ? 'Sélectionné' : 'Selected'}
-                              className="w-[21px] h-[21px] rounded-[6px] bg-[var(--ob-text-heading,#0F0D0B)] text-[#FFFFFF] onb-force-white flex items-center justify-center shrink-0"
-                            >
-                              <Check size={12.5} strokeWidth={2.75} aria-hidden="true" />
-                            </span>
-                          ) : isRecommended ? (
-                            <span
-                              data-testid={`cat-suggested-${cat}`}
-                              className="inline-flex items-center gap-1 t-cap font-semibold text-[var(--ob-text-muted)] shrink-0"
-                            >
-                              <Sparkles size={12} strokeWidth={2} aria-hidden="true" />
-                              <span>
+                        leadingIcon={<SimpleIcon size={17} strokeWidth={1.5} aria-hidden={true} />}
+                        trailing={
+                          <span className="inline-flex items-center gap-2 shrink-0">
+                            {!isSelected && isRecommended && (
+                              <span
+                                data-testid={`cat-suggested-${cat}`}
+                                className="text-[13px] leading-[18px] font-normal text-[var(--onb-ink-muted)]"
+                              >
                                 {isAr ? 'مقترح' : isFr ? 'Suggéré' : 'Suggested'}
                               </span>
-                            </span>
-                          ) : null}
-                        </div>
-
-                        <h3 className="t-label font-semibold leading-snug line-clamp-2 text-[var(--ob-text-heading)]">
+                            )}
+                            {isSelected ? (
+                              <OnbTrailingCheck selected={true} />
+                            ) : (
+                              <span
+                                aria-hidden="true"
+                                className="inline-flex items-center justify-center w-[18px] h-[18px] shrink-0 text-[var(--onb-ink-muted)]"
+                              >
+                                <ChevronRight size={15} strokeWidth={1.6} className="rtl:rotate-180" />
+                              </span>
+                            )}
+                          </span>
+                        }
+                      >
+                        <span className="block truncate">
                           {sector.title[language] || sector.title.en}
-                        </h3>
-                      </article>
+                        </span>
+                      </OnbChoiceRow>
                     );
                   })}
-                </div>
+                </OnbRowGroup>
               )}
 
               {/* ------------------------------------------------------------- */}
               {/* STAGE 09: OBLIGATORY — BUSINESS INFO FORM (ZERO TVA)          */}
               {/* ------------------------------------------------------------- */}
               {currentStep === 9 && (
-                <div className="flex flex-col gap-[clamp(14px,2dvh,20px)] w-full max-w-[680px] mx-auto">
-                  {/* Inline Validation Error Banner */}
+                <div className="flex flex-col gap-3 w-full max-w-[520px] mx-auto">
                   {stage9Error && (
-                    <div
-                      role="alert"
-                      data-testid="onb-step-9-error"
-                      data-sq="ctl"
-                      data-sq-border="solid"
-                      className="px-[var(--s3,12px)] py-[var(--s2,8px)] rounded-[var(--r-ctl,12px)] bg-[var(--danger-bg)] text-[var(--danger-fg)] [--sq-stroke:var(--danger-bdr)] t-small font-medium flex items-center gap-[var(--s2,8px)]"
+                    <OnbNoticeRow
+                      testId="onb-step-9-error"
+                      shakeKey={`${errorShakeTick}:${stage9Error}`}
                     >
-                      <AlertCircle size={16} strokeWidth={2} aria-hidden="true" className="shrink-0" />
-                      <span>{stage9Error}</span>
-                    </div>
+                      {stage9Error}
+                    </OnbNoticeRow>
                   )}
 
-                  {/* Clean Balanced 2x2 Business Identity Form */}
-                  <div
-                    style={{ '--cascade-idx': 3, '--cascade-step': '46ms' } as React.CSSProperties}
-                    className="onb-cascade-item grid grid-cols-1 sm:grid-cols-2 gap-[clamp(14px,2dvh,20px)] w-full"
+                  <OnbRowGroup
+                    testId="onb-business-form"
+                    shakeKey={stage9Error ? `${errorShakeTick}:${stage9Error}` : undefined}
+                    style={{ '--cascade-idx': 3, '--cascade-step': '32ms' } as React.CSSProperties}
+                    className="onb-cascade-item"
                   >
-                    <LabelInput
-                      field="workspaceName"
-                      label={isAr ? 'اسم المؤسسة / مساحة العمل *' : isFr ? "Nom de l'entreprise *" : 'Business / Workspace Name *'}
-                      value={workspaceName}
-                      onChange={(val) => {
-                        setWorkspaceName(String(val));
-                        if (stage9Error) setStage9Error(null);
-                      }}
-                      prefix={<span className="inline-flex items-center justify-center shrink-0 text-[var(--ob-text-muted,#4A3E38)]"><Building2 size={20} strokeWidth={1.8} aria-hidden="true" /></span>}
-                      height={isCompactHeight ? 42 : 48}
-                      corner={12}
-                    />
+                    <OnbFormRow
+                      htmlFor="onb-business-name"
+                      label={isAr ? 'اسم المؤسسة' : isFr ? "Nom de l'entreprise" : 'Business name'}
+                      invalid={Boolean(stage9Error && !workspaceName.trim())}
+                    >
+                      <input
+                        id="onb-business-name"
+                        name="workspaceName"
+                        type="text"
+                        autoComplete="organization"
+                        value={workspaceName}
+                        onChange={(e) => {
+                          setWorkspaceName(e.target.value);
+                          if (stage9Error) setStage9Error(null);
+                        }}
+                        placeholder={isAr ? 'مثال: دار الأطلس' : isFr ? 'Ex. Atelier Atlas' : 'e.g. Atlas Studio'}
+                        className="onb-form-input"
+                      />
+                    </OnbFormRow>
 
-                    <LabelInput
-                      field="phone"
-                      type="tel"
-                      label={isAr ? 'رقم هاتف الاتصال *' : isFr ? 'Téléphone de contact *' : 'Contact Phone *'}
-                      value={phone}
-                      onChange={(val) => {
-                        setPhone(String(val));
-                        if (stage9Error) setStage9Error(null);
-                      }}
-                      prefix={<span className="inline-flex items-center justify-center shrink-0 text-[var(--ob-text-muted,#4A3E38)]"><Phone size={20} strokeWidth={1.8} aria-hidden="true" /></span>}
-                      height={isCompactHeight ? 42 : 48}
-                      corner={12}
-                    />
+                    <OnbFormRow
+                      htmlFor="onb-business-phone"
+                      label={isAr ? 'رقم الهاتف' : isFr ? 'Téléphone' : 'Phone'}
+                      invalid={Boolean(stage9Error && !phone.trim())}
+                    >
+                      <input
+                        id="onb-business-phone"
+                        name="phone"
+                        type="tel"
+                        autoComplete="tel"
+                        dir="ltr"
+                        value={phone}
+                        onChange={(e) => {
+                          setPhone(e.target.value);
+                          if (stage9Error) setStage9Error(null);
+                        }}
+                        placeholder="+213 550 00 00 00"
+                        className="onb-form-input tabular-nums"
+                      />
+                    </OnbFormRow>
 
-                    <LabelInput
-                      field="branchAddress"
-                      label={isAr ? 'عنوان الفرع الرئيسي' : isFr ? 'Adresse du siège / établissement' : 'Business Address'}
-                      value={branchAddress}
-                      onChange={(val) => setBranchAddress(String(val))}
-                      prefix={<span className="inline-flex items-center justify-center shrink-0 text-[var(--ob-text-muted,#4A3E38)]"><MapPin size={20} strokeWidth={1.8} aria-hidden="true" /></span>}
-                      height={isCompactHeight ? 42 : 48}
-                      corner={12}
-                    />
+                    <OnbFormRow
+                      htmlFor="onb-business-address"
+                      label={isAr ? 'العنوان' : isFr ? 'Adresse' : 'Address'}
+                    >
+                      <input
+                        id="onb-business-address"
+                        name="branchAddress"
+                        type="text"
+                        autoComplete="street-address"
+                        value={branchAddress}
+                        onChange={(e) => setBranchAddress(e.target.value)}
+                        placeholder={isAr ? 'الشارع، الحي، المدينة' : isFr ? 'Rue, quartier, ville' : 'Street, district, city'}
+                        className="onb-form-input"
+                      />
+                    </OnbFormRow>
 
-                    <LabelSelect
-                      field="wilayaCode"
+                    <OnbFormRow
+                      htmlFor="onb-business-wilaya"
                       label={isAr ? 'الولاية' : 'Wilaya'}
-                      value={wilayaCode}
-                      onChange={setWilayaCode}
-                      height={isCompactHeight ? 42 : 48}
-                      corner={12}
-                      options={wilayaOptions}
-                    />
-                  </div>
+                      divider={false}
+                    >
+                      <OnbSelect
+                        id="onb-business-wilaya"
+                        name="wilayaCode"
+                        value={wilayaCode}
+                        options={wilayaOptions.map((opt) => ({
+                          value: String(opt.value),
+                          label: opt.label,
+                        }))}
+                        onChange={setWilayaCode}
+                        placeholder={isAr ? 'اختر الولاية' : isFr ? 'Choisir une wilaya' : 'Select wilaya'}
+                        searchPlaceholder={isAr ? 'ابحث عن ولاية…' : isFr ? 'Rechercher une wilaya…' : 'Search wilaya…'}
+                        emptyText={isAr ? 'لا توجد نتائج' : isFr ? 'Aucun résultat' : 'No matches'}
+                        dir={isAr ? 'rtl' : 'ltr'}
+                        searchable
+                      />
+                    </OnbFormRow>
+                  </OnbRowGroup>
                 </div>
               )}
 
@@ -4235,44 +4016,11 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
               {/* STAGE 10: OBLIGATORY — FORFAIT PARITY + 14D TRIAL + FREE WEB   */}
               {/* ------------------------------------------------------------- */}
               {currentStep === 10 && (() => {
-                const langKey = (isAr ? 'ar' : isFr ? 'fr' : 'en') as 'en' | 'fr' | 'ar';
                 const activeCurrency = LICENSING_CONFIG.defaultCurrency;
-                const savingsRef = getTierCycleSavings('growth');
                 const supportContact = getLicensingSupportContact();
-                const fallbackLifetimeTier =
-                  PAID_TIER_ORDER.find((key) => TIER_CATALOG_SPECS[key].lifetimeDzd !== null) ?? 'essential';
-                const lifetimeMultiplier =
-                  savingsRef.lifetimeMonthsMultiplier ??
-                  getTierCycleSavings(fallbackLifetimeTier).lifetimeMonthsMultiplier ??
-                  0;
                 const matrixRows = buildPaywallComparisonMatrix(language, activeCurrency);
                 const faqItems = buildPaywallFaqs(activeCurrency);
                 const activeSampleKey = getCycleSampleVoucherCode(selectedPlanTier, selectedBillingCycle);
-
-                const guaranteeText = isAr
-                  ? `ضمان استرداد ${LICENSING_CONFIG.refundGuaranteeDays} يوماً`
-                  : isFr
-                  ? `Garantie ${LICENSING_CONFIG.refundGuaranteeDays} jours`
-                  : `${LICENSING_CONFIG.refundGuaranteeDays}-day ${activeCurrency} refund guarantee`;
-
-                const anchorSubnote =
-                  selectedBillingCycle === 'yearly'
-                    ? isAr
-                      ? `الدفع السنوي يمنحك ${savingsRef.annualFreeMonths} أشهر مجاناً مقارنة بالدفع الشهري (ادفع ${savingsRef.annualPaidMonths} شهراً واحصل على ${LICENSING_CONFIG.monthsPerYear} شهراً).`
-                      : isFr
-                      ? `La facturation annuelle vous offre ${savingsRef.annualFreeMonths} mois complets par an (payez ${savingsRef.annualPaidMonths} mois au lieu de ${LICENSING_CONFIG.monthsPerYear}).`
-                      : `Annual billing includes ${savingsRef.annualFreeMonths} full months free across every tier—pay ${savingsRef.annualPaidMonths}× instead of ${LICENSING_CONFIG.monthsPerYear}×.`
-                    : selectedBillingCycle === 'lifetime'
-                    ? isAr
-                      ? `ترخيص مدى الحياة يساوي ${lifetimeMultiplier} شهراً ويُلغي الفواتير المتكررة ضمن سقف الباقة. باقة ${TIER_CATALOG_SPECS.scale.name} متاحة شهرياً أو سنوياً فقط.`
-                      : isFr
-                      ? `La licence Perpétuelle équivaut à ${lifetimeMultiplier} mois et supprime les factures récurrentes dans la limite des quotas. ${TIER_CATALOG_SPECS.scale.name} est uniquement Mensuel / Annuel.`
-                      : `Lifetime locks your quotas once at ${lifetimeMultiplier}× monthly with zero recurring renewals. ${TIER_CATALOG_SPECS.scale.name} is Monthly / Annual only.`
-                    : isAr
-                    ? `اشتراك شهري مرن بعملة ${activeCurrency} — أو حوّل إلى السنوي للحصول على ${savingsRef.annualFreeMonths} أشهر مجاناً.`
-                    : isFr
-                    ? `Engagement mensuel flexible en ${activeCurrency} — ou passez à l’Annuel pour profiter de ${savingsRef.annualFreeMonths} mois offerts.`
-                    : `Flexible month-to-month ${activeCurrency} billing—or switch to Annual to get ${savingsRef.annualFreeMonths} months free.`;
 
                 const buildOrderSummary = (tierKey: PaidTierKey, cycle: BillingCycleKey) => {
                   const spec = TIER_CATALOG_SPECS[tierKey];
@@ -4319,156 +4067,121 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
                   }, 2500);
                 };
 
-                const cycleOptions: Array<{ id: BillingCycleKey; label: string; badge?: string }> = [
-                  {
-                    id: 'monthly',
-                    label: isAr ? 'شهري' : isFr ? 'Mensuel' : 'Monthly',
-                  },
-                  {
-                    id: 'yearly',
-                    label: isAr ? 'سنوي' : isFr ? 'Annuel' : 'Annual',
-                    badge: isAr
-                      ? `${savingsRef.annualFreeMonths} أشهر مجاناً`
-                      : isFr
-                      ? `${savingsRef.annualFreeMonths} mois offerts`
-                      : `${savingsRef.annualFreeMonths} mo free`,
-                  },
-                  {
-                    id: 'lifetime',
-                    label: isAr ? 'مدى الحياة' : isFr ? 'Perpétuel' : 'Lifetime',
-                  },
+                const cycleOptions: Array<{ id: BillingCycleKey; label: string }> = [
+                  { id: 'monthly', label: isAr ? 'شهري' : isFr ? 'Mensuel' : 'Monthly' },
+                  { id: 'yearly', label: isAr ? 'سنوي' : isFr ? 'Annuel' : 'Annual' },
+                  { id: 'lifetime', label: isAr ? 'مدى الحياة' : isFr ? 'Perpétuel' : 'Lifetime' },
                 ];
 
                 return (
-                  <div data-testid="onb-forfait-step" className="flex flex-col gap-[clamp(14px,2dvh,22px)] w-full pb-2">
-                    {/* Top Row: Billing Cycle Pill Switcher & Optional License Key Toggle + Contextual Anchor */}
+                  <div
+                    data-testid="onb-forfait-step"
+                    className="flex flex-col gap-5 w-full max-w-[720px] mx-auto pb-2"
+                  >
+                    {/* Top Row: Monochrome Segmented Cycle Control & License Key Ghost Toggle */}
                     <div
-                      style={{ '--cascade-idx': 4, '--cascade-step': '44ms' } as React.CSSProperties}
-                      className="onb-cascade-item flex flex-col gap-[var(--s2,8px)]"
+                      style={{ '--cascade-idx': 3, '--cascade-step': '28ms' } as React.CSSProperties}
+                      className="onb-cascade-item flex flex-wrap items-center justify-between gap-3"
                     >
-                      <div className="flex flex-wrap items-center justify-between gap-[var(--s3,12px)]">
-                        <div className="inline-flex items-center p-1 rounded-[14px] bg-white/[0.05] border border-white/[0.1] gap-1">
-                          {cycleOptions.map((c) => {
-                            const active = selectedBillingCycle === c.id;
-                            return (
-                              <button
-                                key={c.id}
-                                type="button"
-                                data-testid={`onb-cycle-${c.id}`}
-                                onClick={() => setSelectedBillingCycle(c.id)}
-                                className={`h-[34px] px-[12px] sm:px-[16px] rounded-[10px] t-small font-semibold inline-flex items-center gap-1.5 transition-all cursor-pointer ${
-                                  active
-                                    ? 'bg-[var(--pri)] text-[var(--on-pri)] shadow-sm'
-                                    : 'text-[var(--ob-text-muted,#CBB6A8)] hover:text-white hover:bg-white/[0.06]'
-                                }`}
-                              >
-                                <span>{c.label}</span>
-                                {c.badge && (
-                                  <span
-                                    className={`px-1.5 py-0.5 rounded-full text-[11px] font-bold tabular-nums ${
-                                      active ? 'bg-black/20 text-white' : 'bg-[var(--brand-on-dark,#FF8F63)]/15 text-[var(--brand-on-dark,#FF8F63)]'
-                                    }`}
-                                  >
-                                    {c.badge}
-                                  </span>
-                                )}
-                              </button>
-                            );
-                          })}
-                        </div>
-
-                        <button
-                          type="button"
-                          data-testid="onb-toggle-license-key"
-                          onClick={() => setShowLicenseKeyPanel((v) => !v)}
-                          className="h-[36px] px-[14px] rounded-[12px] bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.12] t-small font-semibold text-[#FAF5F0] inline-flex items-center gap-2 transition-colors cursor-pointer"
-                        >
-                          <KeyRound size={15} strokeWidth={2} aria-hidden="true" className="text-[var(--ob-text-muted)] shrink-0" />
-                          <span>
-                            {isAr
-                              ? 'لدي مفتاح ترخيص'
-                              : isFr
-                              ? 'J’ai une clé de licence'
-                              : 'I have a license key'}
-                          </span>
-                        </button>
+                      <div className="onb-seg" role="group" aria-label={isAr ? 'دورة الفوترة' : isFr ? 'Facturation' : 'Billing cycle'}>
+                        {cycleOptions.map((c) => {
+                          const active = selectedBillingCycle === c.id;
+                          return (
+                            <button
+                              key={c.id}
+                              type="button"
+                              data-testid={`onb-cycle-${c.id}`}
+                              aria-pressed={active}
+                              onClick={() => setSelectedBillingCycle(c.id)}
+                              className={`onb-seg-btn ${active ? 'is-active' : ''}`}
+                            >
+                              {c.label}
+                            </button>
+                          );
+                        })}
                       </div>
+
+                      <button
+                        type="button"
+                        data-testid="onb-toggle-license-key"
+                        aria-expanded={showLicenseKeyPanel}
+                        onClick={() => setShowLicenseKeyPanel((v) => !v)}
+                        className="onb-btn-ghost"
+                      >
+                        {isAr ? 'مفتاح ترخيص' : isFr ? 'Clé de licence' : 'License key'}
+                      </button>
                     </div>
 
-                    {/* Optional Inline License Key Bar */}
+                    {/* Optional Inline License Key Group */}
                     {showLicenseKeyPanel && (
-                      <div
-                        data-sq="ctl"
-                        data-sq-border="solid"
-                        className="p-[var(--s3,12px)] rounded-[var(--r-ctl,12px)] bg-white/[0.05] [--sq-stroke:rgba(255,255,255,0.14)] flex flex-col gap-[var(--s2,8px)]"
-                      >
-                        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-[var(--s2,8px)]">
-                          <input
-                            type="text"
-                            value={licenseKeyInput}
-                            onChange={(e) => {
-                              setLicenseKeyInput(e.target.value);
-                              if (licenseKeyError) setLicenseKeyError(null);
-                            }}
-                            placeholder={activeSampleKey}
-                            className="flex-1 h-[38px] px-3 rounded-[10px] bg-black/35 border border-white/15 text-white placeholder-white/40 t-small font-mono outline-none focus:border-[var(--pri)]"
-                          />
-                          <AtriumButton
-                            variant="primary"
-                            size={38}
-                            morph="stay"
-                            onClick={handleApplyLicenseKey}
-                            className="shrink-0"
-                          >
-                            {isAr ? 'تحقق وتفعيل' : isFr ? 'Valider la clé' : 'Verify key'}
-                          </AtriumButton>
-                        </div>
-                        <div className="flex flex-wrap items-center justify-between gap-2 t-cap text-[var(--ob-text-dim,#BFA395)]">
-                          <span dir="ltr" className="font-mono tabular-nums">
-                            {isAr ? 'صيغة المفتاح:' : isFr ? 'Format :' : 'Format:'} ATR-GROWTH-YR-XXXXXXXX-XXXXXXXX-XXXXXXXX-XXXXXXXX
-                          </span>
-                        </div>
-                      </div>
+                      <OnbRowGroup testId="onb-license-key-group">
+                        <OnbFormRow
+                          htmlFor="onb-license-key-input"
+                          label={isAr ? 'مفتاح الترخيص' : isFr ? 'Clé de licence' : 'License key'}
+                          divider={false}
+                        >
+                          <div className="flex items-center gap-2 w-full">
+                            <input
+                              id="onb-license-key-input"
+                              type="text"
+                              dir="ltr"
+                              value={licenseKeyInput}
+                              onChange={(e) => {
+                                setLicenseKeyInput(e.target.value);
+                                if (licenseKeyError) setLicenseKeyError(null);
+                              }}
+                              placeholder={activeSampleKey}
+                              className="onb-form-input font-mono text-[14px]"
+                            />
+                            <button
+                              type="button"
+                              onClick={handleApplyLicenseKey}
+                              className="onb-btn-primary !h-[34px] !px-4 !text-[14px] shrink-0"
+                            >
+                              {isAr ? 'تفعيل' : isFr ? 'Valider' : 'Verify'}
+                            </button>
+                          </div>
+                        </OnbFormRow>
+                      </OnbRowGroup>
                     )}
 
                     {licenseKeyError && (
-                      <div className="px-3 py-2 rounded-[10px] bg-[var(--danger-bg)] text-[var(--danger-fg)] t-small font-medium flex items-center gap-2">
-                        <AlertCircle size={16} strokeWidth={2} aria-hidden="true" className="shrink-0" />
-                        <span>{licenseKeyError}</span>
-                      </div>
+                      <OnbNoticeRow>{licenseKeyError}</OnbNoticeRow>
                     )}
 
                     {appliedVoucherCode && appliedVoucherTier && (
-                      <div className="px-3 py-2 rounded-[10px] bg-emerald-500/15 border border-emerald-400/35 text-emerald-200 t-small font-medium flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-2 min-w-0">
-                          <CheckCircle2 size={16} strokeWidth={2} aria-hidden="true" className="shrink-0" />
-                          <span className="truncate">
-                            {isAr
-                              ? `مفتاح ${TIER_CATALOG_SPECS[appliedVoucherTier].name} جاهز للتفعيل عند الدخول`
-                              : isFr
-                              ? `Licence ${TIER_CATALOG_SPECS[appliedVoucherTier].name} prête à l’activation`
-                              : `${TIER_CATALOG_SPECS[appliedVoucherTier].name} license ready to activate on launch`}
-                          </span>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setAppliedVoucherCode(undefined);
-                            setAppliedVoucherTier(null);
-                            setAppliedVoucherCycle(null);
-                          }}
-                          className="t-cap text-white/75 hover:text-white underline cursor-pointer shrink-0"
-                        >
-                          {isAr ? 'إلغاء' : isFr ? 'Retirer' : 'Remove'}
-                        </button>
-                      </div>
+                      <OnbNoticeRow
+                        role="status"
+                        action={
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setAppliedVoucherCode(undefined);
+                              setAppliedVoucherTier(null);
+                              setAppliedVoucherCycle(null);
+                            }}
+                            className="text-[13px] font-medium text-[var(--onb-ink)] underline underline-offset-2 cursor-pointer"
+                          >
+                            {isAr ? 'إلغاء' : isFr ? 'Retirer' : 'Remove'}
+                          </button>
+                        }
+                      >
+                        {isAr
+                          ? `مفتاح ${TIER_CATALOG_SPECS[appliedVoucherTier].name} جاهز للتفعيل`
+                          : isFr
+                          ? `Licence ${TIER_CATALOG_SPECS[appliedVoucherTier].name} prête`
+                          : `${TIER_CATALOG_SPECS[appliedVoucherTier].name} license ready`}
+                      </OnbNoticeRow>
                     )}
 
-                    {/* 4 Native Dark-Glass Forfait Cards with Price Anchoring, Quota Strip & License Request Help */}
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-[var(--s3,12px)] w-full items-start">
-                      {PAID_TIER_ORDER.map((tierKey, idx) => {
+                    {/* 4-Row Unified 68px Plan Group */}
+                    <OnbRowGroup
+                      testId="onb-forfait-group"
+                      style={{ '--cascade-idx': 4, '--cascade-step': '28ms' } as React.CSSProperties}
+                      className="onb-cascade-item"
+                    >
+                      {PAID_TIER_ORDER.map((tierKey) => {
                         const spec = TIER_CATALOG_SPECS[tierKey];
-                        const tierSavings = getTierCycleSavings(tierKey);
                         const isSelected = selectedPlanTier === tierKey;
                         const isScaleOnLifetime = tierKey === 'scale' && selectedBillingCycle === 'lifetime';
                         const effectiveCycleForCard: BillingCycleKey = isScaleOnLifetime
@@ -4484,246 +4197,129 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
                         const isCopied = copiedOrderTier === tierKey;
                         const tierSampleKey = getCycleSampleVoucherCode(tierKey, effectiveCycleForCard);
 
+                        const quotaText = isAr
+                          ? `${spec.maxBusinesses} منشآت · ${spec.maxBranches} فروع · ${spec.maxUsers} مستخدم`
+                          : isFr
+                          ? `${spec.maxBusinesses} org · ${spec.maxBranches} succ. · ${spec.maxUsers} util.`
+                          : `${spec.maxBusinesses} org · ${spec.maxBranches} branch · ${spec.maxUsers} users`;
+
+                        const cycleUnit =
+                          selectedBillingCycle === 'monthly'
+                            ? isAr ? '/ شهر' : isFr ? '/ mois' : '/ mo'
+                            : selectedBillingCycle === 'yearly'
+                            ? isAr ? '/ سنة' : isFr ? '/ an' : '/ yr'
+                            : isAr ? 'دفعة واحدة' : isFr ? 'unique' : 'one-time';
+
                         return (
-                          <article
+                          <div
                             key={tierKey}
-                            data-testid={`onb-forfait-card-${tierKey}`}
-                            data-sq="card"
-                            data-sq-border="solid"
-                            role="button"
-                            tabIndex={0}
-                            aria-pressed={isSelected}
-                            onClick={() => {
-                              setSelectedPlanTier(tierKey);
-                              if (appliedVoucherTier && appliedVoucherTier !== tierKey) {
-                                setAppliedVoucherCode(undefined);
-                                setAppliedVoucherTier(null);
-                                setAppliedVoucherCycle(null);
-                              }
-                            }}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter' || e.key === ' ') {
-                                e.preventDefault();
-                                setSelectedPlanTier(tierKey);
-                              }
-                            }}
-                            style={{ '--cascade-idx': idx + 5, '--cascade-step': '44ms' } as React.CSSProperties}
-                            className={`onb-cascade-item flex flex-col justify-between gap-[var(--s3,12px)] p-[var(--s4,16px)] rounded-[var(--r-card,16px)] text-start transition-[background-color,border-color,color,transform] duration-200 cursor-pointer group hover:scale-[1.01] min-w-0 ${
-                              isSelected
-                                ? 'bg-[var(--ob-inner-selected-bg)] [--sq-stroke:var(--ob-inner-selected-border)]'
-                                : 'bg-white/[0.04] [--sq-stroke:rgba(255,255,255,0.1)] hover:[--sq-stroke:rgba(255,255,255,0.24)] hover:bg-white/[0.065]'
-                            }`}
+                            className="border-b border-[var(--onb-hairline)] last:border-b-0"
                           >
-                            <div className="flex flex-col gap-[var(--s2,8px)]">
-                              <div className="flex items-center justify-between gap-2">
-                                <div className="flex items-center gap-2 min-w-0">
-                                  <span
-                                    className="w-2.5 h-2.5 rounded-full shrink-0"
-                                    style={{ backgroundColor: spec.hex }}
-                                    aria-hidden="true"
-                                  />
-                                  <h3 className="t-label font-bold truncate text-[#FAF5F0]">
-                                    {spec.name}
-                                  </h3>
-                                </div>
-
-                                {isSelected ? (
-                                  <span className="w-[22px] h-[22px] rounded-full bg-[var(--ob-text-heading)] text-[var(--ob-inner-bg)] flex items-center justify-center shrink-0">
-                                    <Check size={14} strokeWidth={2.4} aria-hidden="true" />
-                                  </span>
-                                ) : spec.isRecommended ? (
-                                  <span className="inline-flex items-center gap-1 t-cap font-semibold text-[var(--ob-text-muted)] shrink-0">
-                                    <Sparkles size={12} strokeWidth={2} aria-hidden="true" />
-                                    <span>{isAr ? 'الأنسب' : isFr ? 'Populaire' : 'Popular'}</span>
-                                  </span>
-                                ) : null}
-                              </div>
-
-                              {/* Price Anchoring Block */}
-                              <div className="py-2 border-y border-white/[0.08] min-h-[78px] flex flex-col justify-center tabular-nums">
-                                {selectedBillingCycle === 'monthly' && (
-                                  <>
-                                    <div className="flex items-baseline gap-1.5 flex-wrap">
-                                      <span className="text-[22px] sm:text-[24px] font-bold tracking-tight text-[#FFF5EE]">
-                                        <RollingDigits value={formatLicensingAmount(spec.monthlyDzd, language, activeCurrency)} />
-                                      </span>
-                                      <span className="t-cap text-[var(--ob-text-dim,#BFA395)]">
-                                        {isAr ? '/ شهر' : isFr ? '/ mois' : '/ mo'}
-                                      </span>
-                                    </div>
-                                    <span className="mt-1 t-cap text-[var(--ob-text-muted,#CBB6A8)]">
-                                      {isAr
-                                        ? `أو ${formatLicensingAmount(spec.yearlyDzd, language, activeCurrency)} سنوياً (توفير ${tierSavings.annualFreeMonths} أشهر)`
-                                        : isFr
-                                        ? `ou ${formatLicensingAmount(spec.yearlyDzd, language, activeCurrency)} / an (${tierSavings.annualFreeMonths} mois offerts)`
-                                        : `or ${formatLicensingAmount(spec.yearlyDzd, language, activeCurrency)}/yr (${tierSavings.annualFreeMonths} months free)`}
-                                    </span>
-                                  </>
-                                )}
-
-                                {selectedBillingCycle === 'yearly' && (
-                                  <>
-                                    <div className="flex items-center gap-2 t-cap">
-                                      <span className="line-through text-white/40">
-                                        {formatLicensingAmount(tierSavings.annualFullAnchor, language, activeCurrency)}
-                                      </span>
-                                      <span className="font-semibold text-emerald-300">
-                                        {isAr
-                                          ? `وفّر ${formatLicensingAmount(tierSavings.annualSavings, language, activeCurrency)}`
-                                          : isFr
-                                          ? `−${formatLicensingAmount(tierSavings.annualSavings, language, activeCurrency)}`
-                                          : `Save ${formatLicensingAmount(tierSavings.annualSavings, language, activeCurrency)}`}
-                                      </span>
-                                    </div>
-                                    <div className="flex items-baseline gap-1.5 flex-wrap mt-0.5">
-                                      <span className="text-[22px] sm:text-[24px] font-bold tracking-tight text-[#FFF5EE]">
-                                        <RollingDigits value={formatLicensingAmount(spec.yearlyDzd, language, activeCurrency)} />
-                                      </span>
-                                      <span className="t-cap text-[var(--ob-text-dim,#BFA395)]">
-                                        {isAr ? '/ سنة' : isFr ? '/ an' : '/ yr'}
-                                      </span>
-                                    </div>
-                                  </>
-                                )}
-
-                                {selectedBillingCycle === 'lifetime' &&
-                                  (activeAmount !== null ? (
+                            <OnbChoiceRow
+                              height={68}
+                              divider={false}
+                              selected={isSelected}
+                              data-testid={`onb-forfait-card-${tierKey}`}
+                              onClick={() => {
+                                setSelectedPlanTier(tierKey);
+                                if (appliedVoucherTier && appliedVoucherTier !== tierKey) {
+                                  setAppliedVoucherCode(undefined);
+                                  setAppliedVoucherTier(null);
+                                  setAppliedVoucherCycle(null);
+                                }
+                              }}
+                              trailing={
+                                <span className="flex flex-col items-end tabular-nums leading-tight">
+                                  {activeAmount !== null ? (
                                     <>
-                                      <div className="flex items-baseline gap-1.5 flex-wrap">
-                                        <span className="text-[22px] sm:text-[24px] font-bold tracking-tight text-[#FFF5EE]">
-                                          <RollingDigits value={formatLicensingAmount(activeAmount, language, activeCurrency)} />
-                                        </span>
-                                      </div>
-                                      <span className="mt-1 t-cap text-[var(--ob-text-muted,#CBB6A8)]">
-                                        {isAr
-                                          ? `دفعة واحدة · يعادل ${tierSavings.lifetimeMonthsMultiplier} شهراً`
-                                          : isFr
-                                          ? `Paiement unique · ${tierSavings.lifetimeMonthsMultiplier}× mensuel · plafonné`
-                                          : `One-time · ${tierSavings.lifetimeMonthsMultiplier}× monthly · capped`}
+                                      <span className="text-[16px] font-medium text-[var(--onb-ink)] whitespace-nowrap">
+                                        <RollingDigits value={formatLicensingAmount(activeAmount, language, activeCurrency)} />
+                                      </span>
+                                      <span className="text-[13px] font-normal text-[var(--onb-ink-muted)] whitespace-nowrap">
+                                        {cycleUnit}
                                       </span>
                                     </>
                                   ) : (
-                                    <div className="flex flex-col gap-0.5">
-                                      <span className="t-small font-semibold text-amber-300">
-                                        {isAr
-                                          ? `مدى الحياة غير متاح لـ ${spec.name}`
-                                          : isFr
-                                          ? `Perpétuel non proposé sur ${spec.name}`
-                                          : `Lifetime not offered on ${spec.name}`}
+                                    <>
+                                      <span className="text-[15px] font-medium text-[var(--onb-ink)] whitespace-nowrap">
+                                        <RollingDigits value={formatLicensingAmount(spec.yearlyDzd, language, activeCurrency)} />
                                       </span>
-                                      <span className="t-cap text-[var(--ob-text-muted,#CBB6A8)]">
-                                        {isAr
-                                          ? `متاح سنوياً: ${formatLicensingAmount(spec.yearlyDzd, language, activeCurrency)}`
-                                          : isFr
-                                          ? `Annuel : ${formatLicensingAmount(spec.yearlyDzd, language, activeCurrency)}`
-                                          : `Annual: ${formatLicensingAmount(spec.yearlyDzd, language, activeCurrency)}`}
+                                      <span className="text-[13px] font-normal text-[var(--onb-ink-muted)] whitespace-nowrap">
+                                        {isAr ? 'سنوي فقط' : isFr ? 'Annuel seul.' : 'Annual only'}
+                                      </span>
+                                    </>
+                                  )}
+                                </span>
+                              }
+                            >
+                              <span className="flex flex-col gap-0.5 min-w-0">
+                                <span className="text-[16px] leading-[22px] text-[var(--onb-ink)] truncate">
+                                  {spec.name}
+                                </span>
+                                <span
+                                  data-testid={`onb-forfait-quotas-${tierKey}`}
+                                  className="text-[13px] leading-[18px] font-normal text-[var(--onb-ink-muted)] tabular-nums truncate"
+                                >
+                                  {quotaText}
+                                </span>
+                              </span>
+                            </OnbChoiceRow>
+
+                            {(isSelected || isAskOpen) && (
+                              <div className="px-[20px] pb-3 -mt-1 flex flex-col gap-2.5">
+                                <button
+                                  type="button"
+                                  data-testid={`onb-ask-key-${tierKey}`}
+                                  aria-expanded={isAskOpen}
+                                  onClick={() => setAskLicenseTier((prev) => (prev === tierKey ? null : tierKey))}
+                                  className="inline-flex items-center gap-1.5 w-fit text-[13px] leading-[18px] font-medium text-[var(--onb-ink-muted)] hover:text-[var(--onb-ink)] transition-colors cursor-pointer"
+                                >
+                                  <span>
+                                    {isAr ? 'طلب مفتاح ترخيص' : isFr ? 'Demander une clé de licence' : 'Request a license key'}
+                                  </span>
+                                  <ChevronDown
+                                    size={13}
+                                    strokeWidth={1.6}
+                                    aria-hidden="true"
+                                    className={`transition-transform duration-150 ${isAskOpen ? 'rotate-180' : 'rotate-0'}`}
+                                  />
+                                </button>
+
+                                {isAskOpen && (
+                                  <div
+                                    data-testid={`onb-ask-key-panel-${tierKey}`}
+                                    className="pt-2.5 border-t border-[var(--onb-hairline)] flex flex-col gap-2.5"
+                                  >
+                                    <div className="flex flex-col gap-1">
+                                      <span dir="ltr" className="font-mono text-[12px] text-[var(--onb-ink-muted)] tabular-nums truncate">
+                                        {tierSampleKey}
+                                      </span>
+                                      <span className="text-[13px] leading-[18px] text-[var(--onb-ink-muted)]">
+                                        {LICENSING_CONFIG.acceptedRailsDetails[language]}
                                       </span>
                                     </div>
-                                  ))}
-                              </div>
 
-                              {/* 3-Metric Quota Strip */}
-                              <div
-                                data-testid={`onb-forfait-quotas-${tierKey}`}
-                                className="grid grid-cols-3 gap-1.5 text-center py-2 px-1.5 rounded-[10px] bg-white/[0.04] border border-white/[0.06] tabular-nums"
-                              >
-                                <div className="flex flex-col">
-                                  <span className="t-label font-bold text-[#FFF5EE]">{spec.maxBusinesses}</span>
-                                  <span className="t-cap text-[var(--ob-text-dim,#BFA395)] truncate">
-                                    {isAr ? 'منشآت' : isFr ? 'Commerces' : 'Businesses'}
-                                  </span>
-                                </div>
-                                <div className="flex flex-col border-x border-white/[0.08]">
-                                  <span className="t-label font-bold text-[#FFF5EE]">{spec.maxBranches}</span>
-                                  <span className="t-cap text-[var(--ob-text-dim,#BFA395)] truncate">
-                                    {isAr ? 'فروع' : isFr ? 'Succursales' : 'Branches'}
-                                  </span>
-                                </div>
-                                <div className="flex flex-col">
-                                  <span className="t-label font-bold text-[#FFF5EE]">{spec.maxUsers}</span>
-                                  <span className="t-cap text-[var(--ob-text-dim,#BFA395)] truncate">
-                                    {isAr ? 'مستخدم' : isFr ? 'Utilisateurs' : 'Users'}
-                                  </span>
-                                </div>
-                              </div>
-                            </div>
+                                    <div className="flex flex-wrap items-center gap-2">
+                                      {supportContact.whatsappDigits && (
+                                        <a
+                                          href={`https://wa.me/${supportContact.whatsappDigits}?text=${encodeURIComponent(
+                                            buildOrderSummary(tierKey, effectiveCycleForCard)
+                                          )}`}
+                                          target="_blank"
+                                          rel="noopener noreferrer"
+                                          className="onb-btn-primary !h-[34px] !px-3.5 !text-[13px]"
+                                        >
+                                          <MessageCircle size={14} strokeWidth={1.6} aria-hidden="true" />
+                                          <span>WhatsApp</span>
+                                        </a>
+                                      )}
 
-                            <ul className="pt-[var(--s2,8px)] border-t border-white/[0.08] flex flex-col gap-[6px]">
-                              {spec.unlockBullets[langKey].map((bullet, bIdx) => (
-                                <li key={bIdx} className="flex items-start gap-2 t-cap text-[#E9DDD5]/90 leading-snug">
-                                  <Check size={13} strokeWidth={2.4} aria-hidden="true" className="text-[var(--ob-text-muted)] shrink-0 mt-0.5" />
-                                  <span>{bullet}</span>
-                                </li>
-                              ))}
-                            </ul>
-
-                            {/* Per-Tier Sample Key Hint + Ask for a License Key Accordion */}
-                            <div
-                              className="pt-2 border-t border-white/[0.08] flex flex-col gap-2"
-                              onClick={(e) => e.stopPropagation()}
-                              onKeyDown={(e) => e.stopPropagation()}
-                            >
-                              <button
-                                type="button"
-                                data-testid={`onb-ask-key-${tierKey}`}
-                                aria-expanded={isAskOpen}
-                                onClick={() => {
-                                  setSelectedPlanTier(tierKey);
-                                  setAskLicenseTier((prev) => (prev === tierKey ? null : tierKey));
-                                }}
-                                className="w-full h-[32px] px-2.5 rounded-[9px] bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.1] text-[#FAF5F0] t-cap font-semibold inline-flex items-center justify-between gap-2 transition-colors cursor-pointer"
-                              >
-                                <span className="inline-flex items-center gap-1.5 truncate">
-                                  <MessageCircle size={13} strokeWidth={2} aria-hidden="true" className="text-[var(--ob-text-muted)] shrink-0" />
-                                  <span className="truncate">
-                                    {isAr ? 'اطلب مفتاح ترخيص' : isFr ? 'Demander une clé' : 'Ask for a license key'}
-                                  </span>
-                                </span>
-                                <ChevronDown
-                                  size={13}
-                                  strokeWidth={2}
-                                  aria-hidden="true"
-                                  className={`shrink-0 transition-transform duration-200 ${isAskOpen ? 'rotate-180' : 'rotate-0'}`}
-                                />
-                              </button>
-
-                              {isAskOpen && (
-                                <div
-                                  data-testid={`onb-ask-key-panel-${tierKey}`}
-                                  className="atr-tab-reveal p-2.5 rounded-[10px] bg-black/35 border border-white/[0.1] flex flex-col gap-2 t-cap"
-                                >
-                                  <span dir="ltr" className="font-mono text-[11px] text-[var(--ob-text-dim,#BFA395)] tabular-nums truncate">
-                                    {tierSampleKey}
-                                  </span>
-                                  <span className="text-[var(--ob-text-muted,#D9BEB0)] leading-snug">
-                                    {LICENSING_CONFIG.acceptedRailsDetails[language]}
-                                  </span>
-
-                                  <div className="flex flex-col gap-1.5 pt-0.5">
-                                    {supportContact.whatsappDigits && (
-                                      <a
-                                        href={`https://wa.me/${supportContact.whatsappDigits}?text=${encodeURIComponent(
-                                          buildOrderSummary(tierKey, effectiveCycleForCard)
-                                        )}`}
-                                        target="_blank"
-                                        rel="noopener noreferrer"
-                                        className="w-full h-[32px] px-2.5 rounded-[8px] bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/35 text-emerald-200 t-cap font-semibold flex items-center justify-center gap-1.5 transition-colors"
-                                      >
-                                        <MessageCircle size={13} strokeWidth={2} aria-hidden="true" />
-                                        <span className="truncate">
-                                          WhatsApp {supportContact.phoneDisplay ? `(${supportContact.phoneDisplay})` : ''}
-                                        </span>
-                                        <ExternalLink size={12} strokeWidth={2} aria-hidden="true" className="opacity-75 shrink-0" />
-                                      </a>
-                                    )}
-
-                                    <div className="grid grid-cols-2 gap-1.5">
                                       {supportContact.phoneHref ? (
                                         <a
                                           href={supportContact.phoneHref}
-                                          className="h-[30px] px-2 rounded-[8px] bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.1] text-[#FAF5F0] t-cap font-medium flex items-center justify-center gap-1.5 transition-colors"
+                                          className="onb-btn-secondary !h-[34px] !px-3.5 !text-[13px]"
                                         >
-                                          <Phone size={12} strokeWidth={2} aria-hidden="true" />
+                                          <Phone size={13} strokeWidth={1.6} aria-hidden="true" />
                                           <span>{isAr ? 'اتصال' : isFr ? 'Appeler' : 'Call'}</span>
                                         </a>
                                       ) : supportContact.email ? (
@@ -4733,9 +4329,9 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
                                           )}&body=${encodeURIComponent(
                                             buildOrderSummary(tierKey, effectiveCycleForCard)
                                           )}`}
-                                          className="h-[30px] px-2 rounded-[8px] bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.1] text-[#FAF5F0] t-cap font-medium flex items-center justify-center gap-1.5 transition-colors"
+                                          className="onb-btn-secondary !h-[34px] !px-3.5 !text-[13px]"
                                         >
-                                          <Mail size={12} strokeWidth={2} aria-hidden="true" />
+                                          <Mail size={13} strokeWidth={1.6} aria-hidden="true" />
                                           <span>{isAr ? 'بريد' : isFr ? 'E-mail' : 'Email'}</span>
                                         </a>
                                       ) : null}
@@ -4743,208 +4339,184 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
                                       <button
                                         type="button"
                                         onClick={() => handleCopyOrderSummary(tierKey, effectiveCycleForCard)}
-                                        className="h-[30px] px-2 rounded-[8px] bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.1] text-[#FAF5F0] t-cap font-medium flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                                        className="onb-btn-secondary !h-[34px] !px-3.5 !text-[13px]"
                                       >
                                         {isCopied ? (
-                                          <Check size={12} strokeWidth={2} aria-hidden="true" />
+                                          <Check size={13} strokeWidth={1.8} aria-hidden="true" />
                                         ) : (
-                                          <Copy size={12} strokeWidth={2} aria-hidden="true" />
+                                          <Copy size={13} strokeWidth={1.6} aria-hidden="true" />
                                         )}
                                         <span>
                                           {isCopied
                                             ? isAr ? 'تم النسخ' : isFr ? 'Copié' : 'Copied'
-                                            : isAr ? 'نسخ الطلب' : isFr ? 'Copier' : 'Copy Info'}
+                                            : isAr ? 'نسخ' : isFr ? 'Copier' : 'Copy'}
                                         </span>
                                       </button>
                                     </div>
                                   </div>
-                                </div>
-                              )}
-                            </div>
-                          </article>
+                                )}
+                              </div>
+                            )}
+                          </div>
                         );
                       })}
-                    </div>
+                    </OnbRowGroup>
 
-                    {/* Launch Strip: 14-day Free Trial Only */}
-                    <div
-                      data-sq="ctl"
-                      data-sq-border="solid"
-                      data-testid="onb-free-trial-bar"
-                      style={{ '--cascade-idx': 9, '--cascade-step': '44ms' } as React.CSSProperties}
-                      className="onb-cascade-item w-full p-[var(--s4,16px)] rounded-[var(--r-ctl,12px)] bg-white/[0.045] [--sq-stroke:rgba(255,255,255,0.12)] flex flex-col sm:flex-row items-start sm:items-center justify-between gap-[var(--s3,12px)]"
+                    {/* Single 52px Free Trial Row */}
+                    <OnbRowGroup
+                      testId="onb-free-trial-bar"
+                      style={{ '--cascade-idx': 5, '--cascade-step': '28ms' } as React.CSSProperties}
+                      className="onb-cascade-item"
                     >
-                      <div className="flex items-center gap-[var(--s3,12px)] min-w-0">
-                        <div className="w-[40px] h-[40px] rounded-[12px] bg-[var(--ob-inner-bg-elevated)] text-[var(--ob-text-heading)] flex items-center justify-center shrink-0">
-                          <Sparkles size={19} strokeWidth={2} aria-hidden="true" />
-                        </div>
-                        <div className="flex flex-col gap-0.5 min-w-0">
-                          <span className="t-label font-semibold text-[#FAF5F0]">
-                            {isAr
-                              ? 'تجربة مجانية 14 يوماً بدون بطاقة أو التزام'
-                              : isFr
-                              ? 'Essai gratuit 14 jours sans carte ni engagement'
-                              : '14-day free trial with no card or commitment'}
-                          </span>
-                          <span className="t-cap text-[var(--ob-text-muted,#CBB6A8)]">
-                            {isAr
-                              ? 'اختبر جميع المزايا مباشرة الآن، وفعّل باقتك أو رمز الترخيص في أي وقت.'
-                              : isFr
-                              ? 'Testez toutes les fonctionnalités en direct dès maintenant et activez votre licence quand vous êtes prêt.'
-                              : 'Test all features live right now and activate a plan or license key whenever you are ready.'}
-                          </span>
-                        </div>
+                      <div className="min-h-[52px] px-[20px] py-2.5 flex flex-wrap items-center justify-between gap-3">
+                        <span className="text-[15px] leading-[21px] font-medium text-[var(--onb-ink)]">
+                          {isAr
+                            ? 'تجربة مجانية 14 يوماً بدون بطاقة'
+                            : isFr
+                            ? 'Essai gratuit 14 jours sans carte'
+                            : '14-day free trial, no card required'}
+                        </span>
+                        <button
+                          type="button"
+                          data-testid="onb-free-trial-cta"
+                          onClick={() => commitForfaitSelectionAndContinue(true)}
+                          className="onb-btn-primary !h-[34px] !px-4 !text-[14px] shrink-0"
+                        >
+                          {isAr
+                            ? 'ابدأ التجربة'
+                            : isFr
+                            ? 'Commencer'
+                            : 'Start trial'}
+                        </button>
                       </div>
-                      <button
-                        type="button"
-                        data-testid="onb-free-trial-cta"
-                        onClick={() => commitForfaitSelectionAndContinue(true)}
-                        className="h-[40px] px-[18px] rounded-[10px] bg-[var(--pri)] hover:bg-[var(--pri-h)] text-[var(--on-pri)] t-small font-semibold whitespace-nowrap cursor-pointer transition-colors shrink-0"
-                      >
-                        {isAr
-                          ? 'بدء تجربة مجانية 14 يوماً'
-                          : isFr
-                          ? 'Démarrer l’essai 14 jours'
-                          : 'Start 14-day free trial'}
-                      </button>
-                    </div>
+                    </OnbRowGroup>
 
-                    {/* Complete Quota & Feature Comparison Matrix (Dark Glass Table) */}
+                    {/* Monochrome Comparison Matrix */}
                     <section
                       aria-labelledby="onb-forfait-matrix-heading"
                       data-testid="onb-forfait-matrix"
-                      data-sq="panel"
-                      data-sq-border="solid"
-                      style={{ '--cascade-idx': 10, '--cascade-step': '44ms' } as React.CSSProperties}
-                      className="onb-cascade-item rounded-[var(--r-card,16px)] bg-white/[0.035] [--sq-stroke:rgba(255,255,255,0.1)] overflow-hidden"
+                      style={{ '--cascade-idx': 6, '--cascade-step': '28ms' } as React.CSSProperties}
+                      className="onb-cascade-item flex flex-col gap-2"
                     >
-                      <div className="px-[var(--s4,16px)] py-[var(--s3,12px)] border-b border-white/[0.08] flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                        <div className="flex flex-col gap-0.5">
-                          <h3 id="onb-forfait-matrix-heading" className="t-label font-bold text-[#FFF5EE]">
-                            {isAr
-                              ? 'مقارنة المزايا والحدود بين الباقات'
-                              : isFr
-                              ? 'Comparatif complet des capacités & sites web'
-                              : 'Complete Quota & Feature Matrix'}
-                          </h3>
-                        </div>
-                      </div>
-
-                      <div className="overflow-x-auto">
-                        <table className="w-full text-start border-collapse t-small tabular-nums">
-                          <thead>
-                            <tr className="border-b border-white/[0.08] bg-white/[0.03]">
-                              <th className="py-2.5 px-[var(--s4,16px)] text-start font-semibold text-[var(--ob-text-muted,#D9BEB0)] min-w-[180px]">
-                                {isAr ? 'الميزة' : isFr ? 'Fonctionnalité' : 'Feature'}
-                              </th>
-                              {PAID_TIER_ORDER.map((tierKey) => {
-                                const spec = TIER_CATALOG_SPECS[tierKey];
-                                const isActiveCol = selectedPlanTier === tierKey;
-                                return (
-                                  <th
-                                    key={tierKey}
-                                    className={`py-2.5 px-3 text-start font-bold whitespace-nowrap min-w-[120px] ${
-                                      isActiveCol
-                                        ? 'text-[var(--brand-on-dark,#FF8F63)] bg-[color-mix(in_srgb,var(--brand-on-dark,#FF8F63)_8%,transparent)]'
-                                        : 'text-[#FAF5F0]'
-                                    }`}
-                                  >
-                                    {spec.name}
-                                  </th>
-                                );
-                              })}
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {matrixRows.map((row) => (
-                              <tr
-                                key={row.key}
-                                className="border-b last:border-b-0 border-white/[0.06] hover:bg-white/[0.025] transition-colors"
-                              >
-                                <td className="py-2.5 px-[var(--s4,16px)] font-medium text-[#E9DDD5]">
-                                  {row.label[language] || row.label.en}
-                                </td>
+                      <h3
+                        id="onb-forfait-matrix-heading"
+                        className="px-1 text-[14px] leading-[20px] font-medium text-[var(--onb-ink-muted)]"
+                      >
+                        {isAr ? 'مقارنة الباقات' : isFr ? 'Comparatif' : 'Compare plans'}
+                      </h3>
+                      <OnbRowGroup>
+                        <div className="overflow-x-auto">
+                          <table className="w-full text-start border-collapse text-[14px] leading-[20px] tabular-nums">
+                            <thead>
+                              <tr className="border-b border-[var(--onb-hairline)] bg-[rgba(20,17,15,0.025)]">
+                                <th className="py-2.5 px-[20px] text-start font-medium text-[var(--onb-ink-muted)] min-w-[170px]">
+                                  {isAr ? 'الميزة' : isFr ? 'Fonctionnalité' : 'Feature'}
+                                </th>
                                 {PAID_TIER_ORDER.map((tierKey) => {
-                                  const val = row.values[tierKey];
-                                  const isDash = val === '—';
+                                  const spec = TIER_CATALOG_SPECS[tierKey];
                                   const isActiveCol = selectedPlanTier === tierKey;
-                                  const isHighlightScale = row.highlightScale && tierKey === 'scale';
                                   return (
-                                    <td
+                                    <th
                                       key={tierKey}
-                                      className={`py-2.5 px-3 ${
-                                        isHighlightScale
-                                          ? 'font-bold text-[var(--brand-on-dark,#FF8F63)]'
-                                          : isDash
-                                          ? 'text-white/30'
-                                          : 'font-semibold text-[#FAF5F0]'
-                                      } ${
+                                      className={`py-2.5 px-3 text-start whitespace-nowrap min-w-[104px] ${
                                         isActiveCol
-                                          ? 'bg-[color-mix(in_srgb,var(--brand-on-dark,#FF8F63)_6%,transparent)]'
-                                          : ''
+                                          ? 'font-semibold text-[var(--onb-ink)]'
+                                          : 'font-medium text-[var(--onb-ink-muted)]'
                                       }`}
                                     >
-                                      {isDash ? (
-                                        <Minus size={14} strokeWidth={2} aria-hidden="true" />
-                                      ) : (
-                                        val
-                                      )}
-                                    </td>
+                                      {spec.name}
+                                    </th>
                                   );
                                 })}
                               </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
+                            </thead>
+                            <tbody>
+                              {matrixRows.map((row) => (
+                                <tr
+                                  key={row.key}
+                                  className="border-b last:border-b-0 border-[var(--onb-hairline)]"
+                                >
+                                  <td className="py-2.5 px-[20px] font-normal text-[var(--onb-ink)]">
+                                    {row.label[language] || row.label.en}
+                                  </td>
+                                  {PAID_TIER_ORDER.map((tierKey) => {
+                                    const val = row.values[tierKey];
+                                    const isDash = val === '—';
+                                    const isActiveCol = selectedPlanTier === tierKey;
+                                    return (
+                                      <td
+                                        key={tierKey}
+                                        className={`py-2.5 px-3 ${
+                                          isDash
+                                            ? 'text-[var(--onb-ink-subtle)]'
+                                            : isActiveCol
+                                            ? 'font-medium text-[var(--onb-ink)]'
+                                            : 'font-normal text-[var(--onb-ink-muted)]'
+                                        }`}
+                                      >
+                                        {isDash ? (
+                                          <Minus size={14} strokeWidth={1.6} aria-hidden="true" />
+                                        ) : (
+                                          val
+                                        )}
+                                      </td>
+                                    );
+                                  })}
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      </OnbRowGroup>
                     </section>
 
-                    {/* Frequently Asked Questions Accordion */}
+                    {/* Monochrome Grouped FAQ Accordion */}
                     <section
                       aria-labelledby="onb-forfait-faq-heading"
                       data-testid="onb-forfait-faq"
-                      style={{ '--cascade-idx': 11, '--cascade-step': '44ms' } as React.CSSProperties}
-                      className="onb-cascade-item flex flex-col gap-[var(--s2,8px)] w-full"
+                      style={{ '--cascade-idx': 7, '--cascade-step': '28ms' } as React.CSSProperties}
+                      className="onb-cascade-item flex flex-col gap-2 w-full"
                     >
-                      <h3 id="onb-forfait-faq-heading" className="t-label font-bold text-[#FFF5EE] px-1">
-                        {isAr ? 'الأسئلة الشائعة حول التراخيص والدفع' : isFr ? 'Questions fréquentes' : 'Frequently asked questions'}
+                      <h3
+                        id="onb-forfait-faq-heading"
+                        className="px-1 text-[14px] leading-[20px] font-medium text-[var(--onb-ink-muted)]"
+                      >
+                        {isAr ? 'الأسئلة الشائعة' : isFr ? 'Questions fréquentes' : 'FAQ'}
                       </h3>
-                      <div className="flex flex-col gap-2">
+                      <OnbRowGroup>
                         {faqItems.map((faq) => {
                           const isOpen = openFaqId === faq.id;
                           return (
                             <div
                               key={faq.id}
-                              data-sq="card"
-                              data-sq-border="solid"
-                              className="rounded-[var(--r-ctl,12px)] bg-white/[0.035] [--sq-stroke:rgba(255,255,255,0.1)] overflow-hidden"
+                              className="border-b border-[var(--onb-hairline)] last:border-b-0"
                             >
                               <button
                                 type="button"
                                 data-testid={`onb-faq-item-${faq.id}`}
                                 aria-expanded={isOpen}
                                 onClick={() => setOpenFaqId((prev) => (prev === faq.id ? null : faq.id))}
-                                className="w-full px-[var(--s4,16px)] py-3 text-start flex items-center justify-between gap-3 cursor-pointer hover:bg-white/[0.03] transition-colors"
+                                className="w-full min-h-[52px] px-[20px] py-3 text-start flex items-center justify-between gap-3 cursor-pointer hover:bg-[var(--onb-hover)] transition-colors"
                               >
-                                <span className="t-small font-semibold text-[#FAF5F0]">
+                                <span className="text-[15px] leading-[21px] font-medium text-[var(--onb-ink)]">
                                   {faq.question[language] || faq.question.en}
                                 </span>
                                 <ChevronDown
-                                  size={16}
-                                  strokeWidth={2}
+                                  size={15}
+                                  strokeWidth={1.6}
                                   aria-hidden="true"
-                                  className={`shrink-0 text-[var(--ob-text-muted,#D9BEB0)] transition-transform duration-200 ${
+                                  className={`shrink-0 text-[var(--onb-ink-muted)] transition-transform duration-150 ${
                                     isOpen ? 'rotate-180' : 'rotate-0'
                                   }`}
                                 />
                               </button>
                               <div
-                                className={`grid transition-[grid-template-rows,opacity] duration-200 ease-out ${
+                                className={`grid transition-[grid-template-rows,opacity] duration-150 ease-out ${
                                   isOpen ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'
                                 }`}
                               >
                                 <div className="overflow-hidden">
-                                  <p className="px-[var(--s4,16px)] pb-3 t-cap text-[var(--ob-text-muted,#D9BEB0)] leading-relaxed">
+                                  <p className="px-[20px] pb-3.5 text-[14px] leading-[21px] text-[var(--onb-ink-muted)]">
                                     {faq.answer[language] || faq.answer.en}
                                   </p>
                                 </div>
@@ -4952,7 +4524,7 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
                             </div>
                           );
                         })}
-                      </div>
+                      </OnbRowGroup>
                     </section>
                   </div>
                 );
@@ -4998,7 +4570,7 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
                 return (
                   <div
                     data-testid="onb-greeting-step"
-                    className="w-full max-w-[960px] mx-auto flex flex-col items-center gap-[clamp(12px,1.8dvh,20px)] py-1"
+                    className="w-full max-w-[640px] mx-auto flex flex-col items-center gap-[clamp(12px,1.8dvh,20px)] py-1"
                   >
                     <div
                       style={{ '--cascade-idx': 3, '--cascade-step': '44ms' } as React.CSSProperties}
@@ -5045,11 +4617,12 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
               containerRef={mainScrollRef}
               overflowThreshold={120}
               bottomThreshold={140}
-              className={currentStep === 8 ? '!bottom-[72px] z-30' : '!bottom-[68px] z-30'}
+              className="!bottom-3 z-30"
             />
           )}
+        </div>
 
-        {/* Floating Individual Buttons (Language & Steps 1..11) */}
+        {/* Dedicated scroll-aware footer band (Language & Steps 1..11) */}
         {renderFloatingBottomNavigation()}
       </div>
 
@@ -5093,9 +4666,10 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
         language={language}
       />
 
-      {/* Fullscreen 4-Petal Specular Light Sweep Workspace Warm Loader */}
+      {/* Transparent Vector SVG Atrium Lockup handing off seamlessly from OnboardingColumnStage */}
       <AtriumLaunchLoader
         isOpen={showLaunchLoader}
+        revealed={launchLockupReady}
         variant="light"
         language={language}
         workspaceName={workspaceName.trim()}

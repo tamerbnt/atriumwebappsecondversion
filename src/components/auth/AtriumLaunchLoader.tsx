@@ -1,104 +1,333 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import type { SupportedLanguage } from '../../types/index';
 import {
   BRAND_COLORS,
+  LOCKUP_METRICS,
   MARK_DIAMOND,
   MARK_PETALS,
+  WORDMARK_LETTERS,
+  WORDMARK_ORDER,
 } from '../../atrium/components/Logo/atriumBrandData';
 
 export interface AtriumLaunchLoaderProps {
   isOpen: boolean;
+  /** When false, holds transparent so the real OnboardingColumnStage canvas plays uninterrupted */
+  revealed?: boolean;
   language: SupportedLanguage;
   workspaceName?: string;
   categoryTitle?: string;
   variant?: 'dark' | 'light';
 }
 
-const PETAL_VECTORS: ReadonlyArray<{
-  px: number;
-  py: number;
-  radialDeg: number;
-}> = [
-  { px: 24, py: -24, radialDeg: -45 }, // top-right
-  { px: 24, py: 24, radialDeg: 45 }, // bottom-right
-  { px: -24, py: 24, radialDeg: 135 }, // bottom-left
-  { px: -24, py: -24, radialDeg: -135 }, // top-left
-];
+// =========================================================================
+// UNHURRIED, SERENE LOCKUP REVEAL (seconds after exact canvas handoff)
+// =========================================================================
+const T_PETAL_START = 0.14;     // Calm breath after the orange diamond arrives
+const T_PETAL_STAGGER = 0.16;   // Measured clockwise cadence (no rushed burst)
+const T_PETAL_DUR = 0.72;       // Critically damped gentle unfold
+const T_LOCKUP_SHIFT = 0.92;    // Mark glides calmly into horizontal lockup seat
+const T_LOCKUP_DUR = 0.78;
+const T_WORD_START = 1.12;      // Wordmark letters rise serenely into baseline
+const T_WORD_STAGGER = 0.055;
+const T_WORD_DUR = 0.56;
+const T_IDOT_START = 1.54;      // Quiet sympathetic orange diamond dot on 'i'
+const T_IDOT_DUR = 0.50;
+const T_LABEL_START = 1.72;     // Quiet "Loading your space" exhale
+const T_LABEL_DUR = 0.64;
+const T_SETTLED = 2.48;
 
-const SWEEP_DURATION_MS = 1800;
-const PETAL_STAGGER_MS = 300;
-const SWEEP_BASE_DELAY_MS = 220;
+function clamp01(v: number): number {
+  return v <= 0 ? 0 : v >= 1 ? 1 : v;
+}
+
+function lerp(a: number, b: number, t: number): number {
+  return a + (b - a) * t;
+}
+
+function smoothstep(t: number): number {
+  const x = clamp01(t);
+  return x * x * (3 - 2 * x);
+}
+
+function smootherstep(t: number): number {
+  const x = clamp01(t);
+  return x * x * x * (x * (x * 6 - 15) + 10);
+}
+
+function calmEaseOut(t: number): number {
+  const x = clamp01(t);
+  return 1 - Math.pow(1 - x, 3.4);
+}
+
+function getLoadingHeading(language: SupportedLanguage): string {
+  if (language === 'ar') return 'جارٍ تجهيز مساحتك';
+  if (language === 'fr') return 'Chargement de votre espace';
+  return 'Loading your space';
+}
+
+function usePrefersReducedMotion(): boolean {
+  const [reduced, setReduced] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const read = () => {
+      const attrOff =
+        typeof document !== 'undefined' &&
+        document.documentElement.getAttribute('data-atr-motion') === 'off';
+      setReduced(mq.matches || attrOff);
+    };
+    read();
+    mq.addEventListener?.('change', read);
+    return () => mq.removeEventListener?.('change', read);
+  }, []);
+
+  return reduced;
+}
+
+function useIsMobileViewport(): boolean {
+  const [isMobile, setIsMobile] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 1024 : false
+  );
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const update = () => setIsMobile(window.innerWidth < 1024);
+    update();
+    window.addEventListener('resize', update);
+    return () => window.removeEventListener('resize', update);
+  }, []);
+
+  return isMobile;
+}
 
 export const AtriumLaunchLoader: React.FC<AtriumLaunchLoaderProps> = ({
   isOpen,
+  revealed = true,
   language,
-  workspaceName,
-  categoryTitle,
-  variant = 'light',
 }) => {
-  const isLight = variant === 'light';
+  const reducedMotion = usePrefersReducedMotion();
+  const isMobile = useIsMobileViewport();
   const isAr = language === 'ar';
-  const isFr = language === 'fr';
-  const [isTabHidden, setIsTabHidden] = useState<boolean>(() =>
-    typeof document !== 'undefined' ? Boolean(document.hidden) : false
-  );
-  const [captionIndex, setCaptionIndex] = useState(0);
+  const heading = getLoadingHeading(language);
+
+  const svgWrapRef = useRef<HTMLDivElement | null>(null);
+  const markGroupRef = useRef<SVGGElement | null>(null);
+  const diamondRef = useRef<SVGGElement | null>(null);
+  const petalRefs = useRef<Array<SVGGElement | null>>([null, null, null, null]);
+  const letterRefs = useRef<Array<SVGPathElement | null>>([]);
+  const iDotRef = useRef<SVGGElement | null>(null);
+  const labelRef = useRef<HTMLParagraphElement | null>(null);
 
   useEffect(() => {
-    if (!isOpen || typeof document === 'undefined') return;
-    const handleVisibility = () => setIsTabHidden(Boolean(document.hidden));
-    document.addEventListener('visibilitychange', handleVisibility);
-    return () => document.removeEventListener('visibilitychange', handleVisibility);
-  }, [isOpen]);
+    if (!isOpen || !revealed) return;
 
-  useEffect(() => {
-    if (!isOpen) {
-      setCaptionIndex(0);
+    const svgWrap = svgWrapRef.current;
+    const markGroup = markGroupRef.current;
+    const diamond = diamondRef.current;
+    const labelEl = labelRef.current;
+
+    if (reducedMotion) {
+      if (svgWrap) svgWrap.style.opacity = '1';
+      if (diamond) diamond.setAttribute('opacity', '1');
+      if (markGroup) {
+        markGroup.setAttribute(
+          'transform',
+          isMobile
+            ? `translate(${LOCKUP_METRICS.stacked.markCenter[0]} ${LOCKUP_METRICS.stacked.markCenter[1]}) scale(${LOCKUP_METRICS.stacked.markScale})`
+            : `translate(${LOCKUP_METRICS.horizontal.markCenter[0]} ${LOCKUP_METRICS.horizontal.markCenter[1]})`
+        );
+      }
+      for (let i = 0; i < 4; i++) {
+        const pt = petalRefs.current[i];
+        if (!pt) continue;
+        pt.setAttribute('opacity', '1');
+        pt.setAttribute('transform', 'translate(0 0) rotate(0) scale(1)');
+      }
+      for (let i = 0; i < WORDMARK_ORDER.length; i++) {
+        const lNode = letterRefs.current[i];
+        if (!lNode) continue;
+        lNode.setAttribute('opacity', '1');
+        lNode.setAttribute('transform', 'translate(0 0)');
+      }
+      if (iDotRef.current) {
+        const { iDotCenter, iDotScale } = LOCKUP_METRICS.horizontal;
+        iDotRef.current.setAttribute('opacity', '1');
+        iDotRef.current.setAttribute(
+          'transform',
+          `translate(${iDotCenter[0]} ${iDotCenter[1]}) scale(${iDotScale})`
+        );
+      }
+      if (labelEl) {
+        labelEl.style.opacity = '1';
+        labelEl.style.transform = 'translate3d(-50%, 0, 0)';
+      }
       return;
     }
-    if (isTabHidden) return;
-    const timer = window.setInterval(() => {
-      setCaptionIndex((prev) => (prev + 1) % 3);
-    }, 900);
-    return () => window.clearInterval(timer);
-  }, [isOpen, isTabHidden]);
 
-  const captions = useMemo(() => {
-    const targetName = (workspaceName || categoryTitle || '').trim();
-    if (isAr) {
-      return [
-        targetName
-          ? `تجهيز وحدات وأدوار «${targetName}»`
-          : 'تجهيز وحدات وأدوار مساحتك',
-        'تحضير الدليل التفاعلي وشاشات العمل',
-        'تنسيق بيئة التشغيل للدخول الفوري',
-      ];
+    // Immediate frame-0 exact diamond placement (0px jump from canvas morph endpoint)
+    if (svgWrap) svgWrap.style.opacity = '1';
+    if (diamond) {
+      diamond.setAttribute('opacity', '1');
+      diamond.setAttribute('transform', 'scale(1)');
     }
-    if (isFr) {
-      return [
-        targetName
-          ? `Calibration des modules de « ${targetName} »`
-          : 'Calibration des modules de votre secteur',
-        'Préchargement du guide interactif et des vues',
-        'Finalisation de votre espace de travail',
-      ];
+    if (markGroup) {
+      if (isMobile) {
+        const startY = 1144 * 0.5;
+        markGroup.setAttribute(
+          'transform',
+          `translate(${LOCKUP_METRICS.stacked.markCenter[0]} ${startY.toFixed(1)}) scale(${LOCKUP_METRICS.stacked.markScale})`
+        );
+      } else {
+        const startX = 61 + LOCKUP_METRICS.horizontal.width / 2;
+        markGroup.setAttribute(
+          'transform',
+          `translate(${startX.toFixed(1)} ${LOCKUP_METRICS.horizontal.markCenter[1]})`
+        );
+      }
     }
-    return [
-      targetName
-        ? `Calibrating modules for ${targetName}`
-        : 'Calibrating your vertical modules',
-      'Warming interactive guide & workspace views',
-      'Finalizing your ready-to-launch environment',
-    ];
-  }, [isAr, isFr, workspaceName, categoryTitle]);
+    for (let i = 0; i < 4; i++) {
+      petalRefs.current[i]?.setAttribute('opacity', '0');
+    }
+    for (let i = 0; i < WORDMARK_ORDER.length; i++) {
+      letterRefs.current[i]?.setAttribute('opacity', '0');
+    }
+    iDotRef.current?.setAttribute('opacity', '0');
+    if (labelEl) {
+      labelEl.style.opacity = '0';
+      labelEl.style.transform = 'translate3d(-50%, 10px, 0)';
+    }
+
+    let rafId = 0;
+    const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
+
+    const renderFrame = (now: number) => {
+      const elapsed = Math.max(0, (now - t0) / 1000);
+
+      // 1. Official orange diamond sits calmly in place at exact center (no bounce, no tremor)
+      if (diamond) {
+        diamond.setAttribute('opacity', '1');
+        diamond.setAttribute('transform', 'scale(1)');
+      }
+
+      // 2. Four ink petals fan open one by one clockwise with calm, critically damped motion
+      for (let i = 0; i < 4; i++) {
+        const pNode = petalRefs.current[i];
+        if (!pNode) continue;
+        const localT = elapsed - (T_PETAL_START + i * T_PETAL_STAGGER);
+        if (localT <= 0) {
+          pNode.setAttribute('opacity', '0');
+          continue;
+        }
+        const norm = clamp01(localT / T_PETAL_DUR);
+        const ease = calmEaseOut(norm);
+        const rot = lerp(-16, 0, ease);
+        const sc = lerp(0.86, 1.0, ease);
+        const angle = (i * Math.PI) / 2 - Math.PI / 4;
+        const dist = lerp(-34, 0, ease);
+        const tx = Math.cos(angle) * dist;
+        const ty = Math.sin(angle) * dist;
+        pNode.setAttribute('opacity', smoothstep(norm / 0.55).toFixed(3));
+        pNode.setAttribute(
+          'transform',
+          `translate(${tx.toFixed(2)} ${ty.toFixed(2)}) rotate(${rot.toFixed(2)}) scale(${sc.toFixed(4)})`
+        );
+      }
+
+      // 3. Complete mark glides calmly into its official lockup seat
+      if (markGroup) {
+        const shiftNorm = clamp01((elapsed - T_LOCKUP_SHIFT) / T_LOCKUP_DUR);
+        const shiftEase = smootherstep(shiftNorm);
+        if (isMobile) {
+          const startY = 1144 * 0.5;
+          const my = lerp(startY, LOCKUP_METRICS.stacked.markCenter[1], shiftEase);
+          markGroup.setAttribute(
+            'transform',
+            `translate(${LOCKUP_METRICS.stacked.markCenter[0]} ${my.toFixed(1)}) scale(${LOCKUP_METRICS.stacked.markScale})`
+          );
+        } else {
+          const startX = 61 + LOCKUP_METRICS.horizontal.width / 2;
+          const mx = lerp(startX, LOCKUP_METRICS.horizontal.markCenter[0], shiftEase);
+          markGroup.setAttribute(
+            'transform',
+            `translate(${mx.toFixed(1)} ${LOCKUP_METRICS.horizontal.markCenter[1]})`
+          );
+        }
+      }
+
+      // 4. Lowercase 'atrium' wordmark rises gently letter by letter
+      for (let i = 0; i < WORDMARK_ORDER.length; i++) {
+        const lNode = letterRefs.current[i];
+        if (!lNode) continue;
+        const localT = elapsed - (T_WORD_START + i * T_WORD_STAGGER);
+        if (localT <= 0) {
+          lNode.setAttribute('opacity', '0');
+          continue;
+        }
+        const norm = clamp01(localT / T_WORD_DUR);
+        const ease = calmEaseOut(norm);
+        const ty = lerp(28, 0, ease);
+        lNode.setAttribute('opacity', smoothstep(norm / 0.60).toFixed(3));
+        lNode.setAttribute('transform', `translate(0 ${ty.toFixed(2)})`);
+      }
+
+      // 5. Sympathetic orange diamond dot on 'i' settles calmly into place
+      const iDot = iDotRef.current;
+      if (iDot) {
+        const localT = elapsed - T_IDOT_START;
+        const { iDotCenter, iDotScale } = LOCKUP_METRICS.horizontal;
+        if (localT <= 0) {
+          iDot.setAttribute('opacity', '0');
+        } else {
+          const norm = clamp01(localT / T_IDOT_DUR);
+          const ease = calmEaseOut(norm);
+          const dropY = lerp(-24, 0, ease);
+          const sc = iDotScale * lerp(0.72, 1.0, ease);
+          iDot.setAttribute('opacity', smoothstep(norm / 0.45).toFixed(3));
+          iDot.setAttribute(
+            'transform',
+            `translate(${iDotCenter[0]} ${(iDotCenter[1] + dropY).toFixed(2)}) scale(${Math.max(0.01, sc).toFixed(4)})`
+          );
+        }
+      }
+
+      // 6. Quiet "Loading your space" exhale & gentle ambient breathing
+      if (labelEl) {
+        const localT = elapsed - T_LABEL_START;
+        if (localT <= 0) {
+          labelEl.style.opacity = '0';
+          labelEl.style.transform = 'translate3d(-50%, 10px, 0)';
+        } else {
+          const norm = clamp01(localT / T_LABEL_DUR);
+          const ease = calmEaseOut(norm);
+          const breathe =
+            elapsed > T_SETTLED
+              ? 0.90 + 0.10 * Math.cos((elapsed - T_SETTLED) * 1.65)
+              : 1;
+          labelEl.style.opacity = (ease * breathe).toFixed(3);
+          labelEl.style.transform = `translate3d(-50%, ${lerp(10, 0, ease).toFixed(2)}px, 0)`;
+        }
+      }
+
+      rafId = requestAnimationFrame(renderFrame);
+    };
+
+    rafId = requestAnimationFrame(renderFrame);
+
+    return () => {
+      cancelAnimationFrame(rafId);
+    };
+  }, [isOpen, revealed, reducedMotion, isMobile]);
 
   if (!isOpen) return null;
 
-  const heading = isAr
-    ? 'جارٍ تحضير مساحتك...'
-    : isFr
-    ? 'Nous préparons votre espace...'
-    : "We're preparing your space...";
+  const lockupSpec = isMobile ? LOCKUP_METRICS.stacked : LOCKUP_METRICS.horizontal;
+  const wordmarkTransform = isMobile
+    ? `translate(${LOCKUP_METRICS.stacked.wordTranslate[0]} ${LOCKUP_METRICS.stacked.wordTranslate[1]})`
+    : undefined;
+  const { iDotCenter, iDotScale } = LOCKUP_METRICS.horizontal;
+  const svgH = isMobile ? 128 : 82;
+  const opticalTop = isMobile ? '43%' : '46.5%';
 
   return (
     <div
@@ -106,184 +335,109 @@ export const AtriumLaunchLoader: React.FC<AtriumLaunchLoaderProps> = ({
       aria-live="polite"
       aria-label={heading}
       data-testid="atrium-launch-loader"
-      data-paused={isTabHidden ? 'true' : 'false'}
       dir={isAr ? 'rtl' : 'ltr'}
-      className="atr-loader-overlay fixed inset-0 z-[9985] flex flex-col items-center justify-center px-6 text-center select-none"
-      style={
-        {
-          backgroundColor: isLight ? '#FFFFFF' : '#0C0A09',
-          backgroundImage: isLight
-            ? 'radial-gradient(circle at 50% 44%, rgba(230, 74, 25, 0.08) 0%, rgba(255, 228, 212, 0.24) 30%, rgba(255, 255, 255, 0.99) 68%)'
-            : 'radial-gradient(circle at 50% 44%, rgba(207, 90, 46, 0.14) 0%, rgba(46, 13, 5, 0.18) 28%, rgba(12, 10, 9, 0.98) 68%)',
-          '--atr-sweep-dur': `${SWEEP_DURATION_MS}ms`,
-        } as React.CSSProperties
-      }
+      className={`fixed inset-0 z-[9985] overflow-hidden select-none pointer-events-none ${
+        isMobile ? 'bg-white' : 'bg-transparent'
+      }`}
+      style={{
+        opacity: isMobile ? (revealed ? 1 : 0) : 1,
+        transition:
+          isMobile && !reducedMotion
+            ? 'opacity 480ms cubic-bezier(0.22, 1, 0.36, 1)'
+            : 'none',
+      }}
     >
-      {/* 2-Phase Sculptural 4-Petal Atrium Mark with Radial-Aligned Specular Sweeps */}
       <div
-        className="relative w-[136px] h-[136px] sm:w-[156px] sm:h-[156px] flex items-center justify-center mb-7"
-        aria-hidden="true"
+        ref={svgWrapRef}
+        style={{
+          opacity: revealed && reducedMotion ? 1 : 0,
+          height: svgH,
+          top: opticalTop,
+          left: '50%',
+          transform: 'translate(-50%, -50%)',
+          willChange: 'opacity',
+        }}
+        className="absolute flex items-center justify-center pointer-events-none"
       >
-        {/* Synced Ambient Ember Aura (GPU-composited opacity + scale only) */}
-        <div
-          className="atr-loader-aura absolute -inset-6 rounded-full pointer-events-none"
-          style={{
-            background: isLight
-              ? 'radial-gradient(circle, rgba(230, 74, 25, 0.18) 0%, rgba(255, 150, 102, 0.08) 44%, transparent 72%)'
-              : 'radial-gradient(circle, rgba(207, 90, 46, 0.26) 0%, rgba(255, 125, 82, 0.08) 44%, transparent 72%)',
-          }}
-        />
-
         <svg
-          viewBox="-312.5 -312.5 625 625"
-          className="relative z-10 w-full h-full overflow-visible"
+          viewBox={lockupSpec.viewBox}
+          height={svgH}
+          width={(svgH * lockupSpec.width) / lockupSpec.height}
           fill="none"
+          xmlns="http://www.w3.org/2000/svg"
+          className="block overflow-visible"
+          aria-hidden="true"
         >
-          <defs>
+          <g transform={wordmarkTransform}>
+            {WORDMARK_ORDER.map((ch, idx) => (
+              <path
+                key={ch}
+                ref={(el) => {
+                  letterRefs.current[idx] = el;
+                }}
+                d={WORDMARK_LETTERS[ch]}
+                fill={BRAND_COLORS.ink}
+                opacity={revealed && reducedMotion ? 1 : 0}
+              />
+            ))}
+            <g
+              ref={iDotRef}
+              opacity={revealed && reducedMotion ? 1 : 0}
+              transform={`translate(${iDotCenter[0]} ${iDotCenter[1]}) scale(${iDotScale})`}
+            >
+              <path d={MARK_DIAMOND} fill={BRAND_COLORS.orange} />
+            </g>
+          </g>
+
+          <g
+            ref={markGroupRef}
+            transform={
+              isMobile
+                ? `translate(${LOCKUP_METRICS.stacked.markCenter[0]} ${LOCKUP_METRICS.stacked.markCenter[1]}) scale(${LOCKUP_METRICS.stacked.markScale})`
+                : `translate(${LOCKUP_METRICS.horizontal.markCenter[0]} ${LOCKUP_METRICS.horizontal.markCenter[1]})`
+            }
+          >
             {MARK_PETALS.map((d, idx) => (
-              <clipPath key={`clip-${idx}`} id={`atr-petal-clip-${idx}`}>
-                <path d={d} />
-              </clipPath>
+              <g
+                key={idx}
+                ref={(el) => {
+                  petalRefs.current[idx] = el;
+                }}
+                data-testid={`atr-loader-petal-${idx}`}
+                opacity={revealed && reducedMotion ? 1 : 0}
+              >
+                <path d={d} fill={BRAND_COLORS.ink} />
+              </g>
             ))}
 
-            <linearGradient id="atr-petal-beam-grad" x1="0%" y1="0%" x2="100%" y2="0%">
-              <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0" />
-              <stop offset="22%" stopColor="#FF8252" stopOpacity="0.16" />
-              <stop offset="42%" stopColor="#FFC6A0" stopOpacity="0.52" />
-              <stop offset="50%" stopColor="#FFF9F4" stopOpacity="0.96" />
-              <stop offset="58%" stopColor="#FFC6A0" stopOpacity="0.52" />
-              <stop offset="78%" stopColor="#FF8252" stopOpacity="0.16" />
-              <stop offset="100%" stopColor="#FFFFFF" stopOpacity="0" />
-            </linearGradient>
-
-            <radialGradient id="atr-petal-ember-grad" cx="50%" cy="50%" r="55%">
-              <stop offset="0%" stopColor="#FF9E75" stopOpacity="0.48" />
-              <stop offset="55%" stopColor="#CF5A2E" stopOpacity="0.24" />
-              <stop offset="100%" stopColor="#CF5A2E" stopOpacity="0" />
-            </radialGradient>
-
-            <radialGradient id="atr-diamond-glow-grad" cx="50%" cy="50%" r="50%">
-              <stop offset="0%" stopColor="#FF8F63" stopOpacity="0.34" />
-              <stop offset="65%" stopColor="#CF5A2E" stopOpacity="0.08" />
-              <stop offset="100%" stopColor="#CF5A2E" stopOpacity="0" />
-            </radialGradient>
-          </defs>
-
-          {/* Subtle Radial Ember Core Halo */}
-          <circle cx="0" cy="0" r="150" fill="url(#atr-diamond-glow-grad)" />
-
-          {/* 4 Petals: Entrance Convergence + Exact Vector-Clipped Radial Sweeps + Bevel Rim */}
-          {MARK_PETALS.map((d, idx) => {
-            const vec = PETAL_VECTORS[idx];
-            const sweepDelay = `${SWEEP_BASE_DELAY_MS + idx * PETAL_STAGGER_MS}ms`;
-            return (
-              <g
-                key={`loader-petal-${idx}`}
-                className="atr-loader-petal-assemble"
-                style={
-                  {
-                    '--atr-px': `${vec.px}px`,
-                    '--atr-py': `${vec.py}px`,
-                    '--atr-asm-delay': `${idx * 55}ms`,
-                  } as React.CSSProperties
-                }
-              >
-                <path
-                  d={d}
-                  fill={isLight ? '#14110F' : '#1C1917'}
-                  stroke={isLight ? 'rgba(20, 17, 15, 0.08)' : 'rgba(255, 245, 238, 0.11)'}
-                  strokeWidth={3.2}
-                  strokeLinejoin="round"
-                />
-
-                <g
-                  data-testid={`atr-loader-petal-${idx}`}
-                  clipPath={`url(#atr-petal-clip-${idx})`}
-                >
-                  <g transform={`rotate(${vec.radialDeg})`}>
-                    <rect
-                      x="-20"
-                      y="-220"
-                      width="460"
-                      height="440"
-                      fill="url(#atr-petal-ember-grad)"
-                      className="atr-loader-wash"
-                      style={
-                        {
-                          '--atr-sweep-dur': `${SWEEP_DURATION_MS}ms`,
-                          '--atr-petal-delay': sweepDelay,
-                        } as React.CSSProperties
-                      }
-                    />
-                    <rect
-                      x="-220"
-                      y="-220"
-                      width="220"
-                      height="440"
-                      fill="url(#atr-petal-beam-grad)"
-                      className="atr-loader-beam"
-                      style={
-                        {
-                          '--atr-sweep-dur': `${SWEEP_DURATION_MS}ms`,
-                          '--atr-petal-delay': sweepDelay,
-                        } as React.CSSProperties
-                      }
-                    />
-                  </g>
-                </g>
-
-                <path
-                  d={d}
-                  fill="none"
-                  stroke="#FF9E75"
-                  strokeWidth={4.2}
-                  strokeLinejoin="round"
-                  className="atr-loader-rim"
-                  style={
-                    {
-                      '--atr-sweep-dur': `${SWEEP_DURATION_MS}ms`,
-                      '--atr-petal-delay': sweepDelay,
-                    } as React.CSSProperties
-                  }
-                />
-              </g>
-            );
-          })}
-
-          {/* Center Core Diamond: Ignition Twist Entrance + Synced Heartbeat */}
-          <g className="atr-loader-diamond-wrap">
-            <path
-              d={MARK_DIAMOND}
-              fill={BRAND_COLORS.orange}
+            <g
+              ref={diamondRef}
               className="atr-loader-diamond"
-              style={
-                {
-                  '--atr-sweep-dur': `${SWEEP_DURATION_MS}ms`,
-                } as React.CSSProperties
-              }
-            />
+              opacity={revealed && reducedMotion ? 1 : 0}
+            >
+              <path d={MARK_DIAMOND} fill={BRAND_COLORS.orange} />
+            </g>
           </g>
         </svg>
       </div>
 
-      {/* Typography Hierarchy */}
-      <div className="flex flex-col items-center gap-2 max-w-[36ch]">
-        <h2
-          className={`t-dialog sm:text-[26px] font-bold tracking-tight ${
-            isLight ? 'text-[#14110F]' : 'text-[#FFF5EE]'
-          }`}
-        >
-          {heading}
-        </h2>
-        <p
-          key={captionIndex}
-          className={`atr-tab-reveal t-small sm:text-[14px] font-medium ${
-            isLight ? 'text-[#5C4E46]' : 'text-[#D9BEB0]'
-          }`}
-        >
-          {captions[captionIndex]}
-        </p>
-      </div>
+      <p
+        ref={labelRef}
+        style={{
+          opacity: revealed && reducedMotion ? 1 : 0,
+          top: `calc(${opticalTop} + ${svgH / 2 + 28}px)`,
+          left: '50%',
+          transform: 'translate3d(-50%, 0, 0)',
+          color: 'rgba(20, 17, 15, 0.56)',
+          letterSpacing: isAr ? '0' : '-0.01em',
+          willChange: 'opacity, transform',
+        }}
+        className={`absolute text-[14px] leading-[20px] font-medium text-center whitespace-nowrap pointer-events-none ${
+          isAr ? 'font-[var(--font-ar)]' : ''
+        }`}
+      >
+        {heading}
+      </p>
     </div>
   );
 };

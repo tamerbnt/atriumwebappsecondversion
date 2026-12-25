@@ -1,6 +1,7 @@
 import React from 'react';
-import { Check, Monitor, Moon, Sun } from 'lucide-react';
+import { Monitor, Moon, Sun } from 'lucide-react';
 import type { AppPalette, AppTheme, AppThemeMode, SupportedLanguage } from '../../types/index';
+import { OnbChoiceRow, OnbRowGroup } from './OnboardingRowSystem';
 
 export interface OnboardingAppearanceStepProps {
   language: SupportedLanguage;
@@ -14,24 +15,21 @@ export interface OnboardingAppearanceStepProps {
 interface PaletteOption {
   id: AppPalette;
   name: string;
-  descFr: string;
-  descEn: string;
-  descAr: string;
 }
 
 const ONBOARDING_PALETTES: ReadonlyArray<PaletteOption> = [
-  { id: 'default', name: 'Atrium Default', descFr: 'Grès chaud & terre cuite', descEn: 'Warm sandstone & terracotta', descAr: 'حجر رملي دافئ وتيراكوتا' },
-  { id: 'calm', name: 'Calm', descFr: 'Sauge & brume douce', descEn: 'Sage & soft mist', descAr: 'مريمية وضباب ناعم' },
-  { id: 'color', name: 'Colorful', descFr: 'Pêche, indigo & accents', descEn: 'Peach, indigo & accents', descAr: 'خوخي ونيلي وألوان زاهية' },
-  { id: 'pro', name: 'Professional', descFr: 'Marine & ardoise sobre', descEn: 'Navy & cool slate', descAr: 'أزرق داكن وأردواز' },
-  { id: 'dune', name: 'Dune', descFr: 'Sable, olive & terre cuite', descEn: 'Sand, olive & terracotta', descAr: 'رمال وزيتوني وتيراكوتا' },
-  { id: 'orchid', name: 'Orchid', descFr: 'Lilas, aubergine & fuchsia', descEn: 'Lilac, eggplant & fuchsia', descAr: 'ليلكي وباذنجاني وفوشيا' },
-  { id: 'cobalt', name: 'Cobalt', descFr: 'Cobalt profond & soleil', descEn: 'Deep cobalt & sunflower', descAr: 'كوبالت عميق وأصفر مشرق' },
-  { id: 'mocha', name: 'Mocha', descFr: 'Expresso, crème & caramel', descEn: 'Espresso, cream & caramel', descAr: 'إسبريسو وكريمي وكراميل' },
-  { id: 'emerald', name: 'Emerald', descFr: 'Jade profond & or', descEn: 'Deep jade & gold', descAr: 'زمردي عميق وذهبي' },
-  { id: 'signal', name: 'Signal', descFr: 'Graphite & rouge vif', descEn: 'Graphite & bold red', descAr: 'غرافيت وأحمر برتقالي' },
-  { id: 'glacier', name: 'Glacier', descFr: 'Bleu glacier & acier', descEn: 'Cool silver-blue & steel', descAr: 'أزرق جليدي وفولاذي' },
-  { id: 'ruby', name: 'Ruby', descFr: 'Rouge rubis & poudré', descEn: 'Crimson & soft blush', descAr: 'ياقوتي أحمر ووردي ناعم' },
+  { id: 'default', name: 'Atrium Default' },
+  { id: 'calm', name: 'Calm' },
+  { id: 'color', name: 'Colorful' },
+  { id: 'pro', name: 'Professional' },
+  { id: 'dune', name: 'Dune' },
+  { id: 'orchid', name: 'Orchid' },
+  { id: 'cobalt', name: 'Cobalt' },
+  { id: 'mocha', name: 'Mocha' },
+  { id: 'emerald', name: 'Emerald' },
+  { id: 'signal', name: 'Signal' },
+  { id: 'glacier', name: 'Glacier' },
+  { id: 'ruby', name: 'Ruby' },
 ];
 
 export const OnboardingAppearanceStep: React.FC<OnboardingAppearanceStepProps> = ({
@@ -48,171 +46,88 @@ export const OnboardingAppearanceStep: React.FC<OnboardingAppearanceStepProps> =
   const modeOptions: ReadonlyArray<{
     mode: AppThemeMode;
     title: string;
-    desc: string;
     icon: React.ReactNode;
   }> = [
     {
       mode: 'dark',
-      title: isAr ? 'الوضع الداكن' : isFr ? 'Mode sombre' : 'Dark Mode',
-      desc: isAr ? 'أسطح داكنة مريحة للعين' : isFr ? 'Teintes sombres confortables' : 'Low-light sleek surfaces',
-      icon: <Moon size={18} strokeWidth={1.9} aria-hidden="true" />,
+      title: isAr ? 'داكن' : isFr ? 'Sombre' : 'Dark',
+      icon: <Moon size={18} strokeWidth={1.5} />,
     },
     {
       mode: 'light',
-      title: isAr ? 'الوضع الفاتح' : isFr ? 'Mode clair' : 'Light Mode',
-      desc: isAr ? 'واجهة مشرقة وواضحة' : isFr ? 'Interface claire et contrastée' : 'Crisp daytime canvas',
-      icon: <Sun size={18} strokeWidth={1.9} aria-hidden="true" />,
+      title: isAr ? 'فاتح' : isFr ? 'Clair' : 'Light',
+      icon: <Sun size={18} strokeWidth={1.5} />,
     },
     {
       mode: 'auto',
-      title: isAr ? 'تلقائي (النظام)' : isFr ? 'Automatique' : 'System Auto',
-      desc: isAr
-        ? `حسب جهازك (${theme === 'dark' ? 'داكن' : 'فاتح'})`
-        : isFr
-        ? `Suit l’OS (${theme === 'dark' ? 'Sombre' : 'Clair'})`
-        : `Follows OS (${theme === 'dark' ? 'Dark' : 'Light'})`,
-      icon: <Monitor size={18} strokeWidth={1.9} aria-hidden="true" />,
+      title: isAr ? 'تلقائي' : isFr ? 'Automatique' : 'System Auto',
+      icon: <Monitor size={18} strokeWidth={1.5} />,
     },
   ];
 
   return (
     <div
       data-testid="onb-appearance-step"
-      className="w-full flex flex-col gap-[clamp(18px,2.6dvh,28px)] text-start"
+      className="w-full max-w-[640px] mx-auto flex flex-col gap-6 text-start"
     >
-      {/* Display Mode Row: Dark / Light / System Auto */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-[var(--s2,8px)]">
-          {modeOptions.map((opt) => {
-            const isSelected = themeMode === opt.mode;
-            return (
-              <button
-                key={opt.mode}
-                type="button"
-                data-testid={`onb-theme-mode-${opt.mode}`}
-                aria-pressed={isSelected}
-                data-sq="card"
-                data-sq-border="solid"
-                onClick={(e) => onSelectThemeMode(opt.mode, e)}
-                className={`group w-full px-3.5 py-2.5 rounded-[14px] text-start transition-[background-color,border-color,transform] duration-200 cursor-pointer flex items-center gap-3 ${
-                  isSelected
-                    ? 'bg-[var(--ob-inner-selected-bg)] [--sq-stroke:var(--ob-inner-selected-border)]'
-                    : 'bg-[var(--ob-inner-bg-subtle)] hover:bg-[var(--ob-inner-bg-hover)] [--sq-stroke:var(--ob-inner-border-soft)] hover:[--sq-stroke:var(--ob-inner-border-hover)]'
-                }`}
-              >
-                <div
-                  data-sq="tile"
-                  data-sq-border="none"
-                  className={`w-9 h-9 rounded-[10px] flex items-center justify-center shrink-0 transition-colors ${
-                    isSelected
-                      ? 'bg-[var(--ob-inner-selected-bg-strong)] text-[var(--ob-text-heading)]'
-                      : 'bg-[var(--ob-inner-bg-elevated)] text-[var(--ob-text-body)] group-hover:text-[var(--ob-text-heading)]'
-                  }`}
-                >
-                  {opt.icon}
-                </div>
-                <div className="min-w-0 flex-1 flex flex-col">
-                  <span className="t-small font-semibold text-[var(--ob-text-heading)] truncate">
-                    {opt.title}
-                  </span>
-                </div>
-                {isSelected && (
-                  <span className="w-5 h-5 rounded-full bg-[var(--ob-text-heading)] text-[var(--ob-inner-bg)] flex items-center justify-center shrink-0">
-                    <Check size={12} strokeWidth={2.8} aria-hidden="true" />
-                  </span>
-                )}
-              </button>
-            );
-          })}
-      </div>
+      {/* Group 1: Display Mode (3 monochrome rows with 52px inset dividers) */}
+      <OnbRowGroup
+        role="group"
+        style={{ '--cascade-idx': 2, '--cascade-step': '24ms' } as React.CSSProperties}
+        className="onb-cascade-item"
+      >
+        {modeOptions.map((opt, idx) => (
+          <OnbChoiceRow
+            key={opt.mode}
+            data-testid={`onb-theme-mode-${opt.mode}`}
+            selected={themeMode === opt.mode}
+            height={56}
+            leadingIcon={opt.icon}
+            divider={idx < modeOptions.length - 1}
+            onClick={(e) => onSelectThemeMode(opt.mode, e)}
+          >
+            {opt.title}
+          </OnbChoiceRow>
+        ))}
+      </OnbRowGroup>
 
-      {/* Color Palette Grid with Live Scoped Mini-Dashboard Previews */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-[var(--s2,8px)]">
-          {ONBOARDING_PALETTES.map((pal) => {
-            const isSelected = palette === pal.id;
-
-            return (
-              <button
-                key={pal.id}
-                type="button"
-                data-testid={`onb-palette-${pal.id}`}
-                aria-pressed={isSelected}
-                data-sq="card"
-                data-sq-border="solid"
-                onClick={(e) => onSelectPalette(pal.id, e)}
-                className={`group w-full p-2.5 rounded-[14px] text-start transition-[background-color,border-color,transform] duration-200 cursor-pointer flex flex-col gap-2 ${
-                  isSelected
-                    ? 'bg-[var(--ob-inner-selected-bg)] [--sq-stroke:var(--ob-inner-selected-border)]'
-                    : 'bg-[var(--ob-inner-bg-subtle)] hover:bg-[var(--ob-inner-bg-hover)] [--sq-stroke:var(--ob-inner-border-soft)] hover:[--sq-stroke:var(--ob-inner-border-hover)]'
-                }`}
-              >
-                {/* Live Scoped Mini Workspace Preview */}
-                <div
+      {/* Group 2: Unified 2-Column Palette Hairline Grid */}
+      <OnbRowGroup
+        twoColumn
+        role="group"
+        style={{ '--cascade-idx': 3, '--cascade-step': '24ms' } as React.CSSProperties}
+        className="onb-cascade-item"
+      >
+        {ONBOARDING_PALETTES.map((pal) => {
+          const isSelected = palette === pal.id;
+          return (
+            <OnbChoiceRow
+              key={pal.id}
+              data-testid={`onb-palette-${pal.id}`}
+              selected={isSelected}
+              height={48}
+              divider
+              onClick={(e) => onSelectPalette(pal.id, e)}
+              trailing={
+                <span
                   data-pal={pal.id}
                   data-theme={theme}
                   data-mode={theme}
                   aria-hidden="true"
-                  style={{
-                    backgroundColor: 'var(--app)',
-                    borderColor: 'var(--line)',
-                  }}
-                  className="w-full h-[54px] rounded-[9px] border p-[4px] flex gap-[4px] overflow-hidden"
+                  className="inline-flex items-center overflow-hidden rounded-[4px] border border-[rgba(20,17,15,0.12)] shrink-0"
+                  style={{ width: 28, height: 12 }}
                 >
-                  <div
-                    style={{ backgroundColor: 'var(--rail)' }}
-                    className="w-[14px] h-full rounded-[5px] p-[2px] flex flex-col items-center gap-[3px] shrink-0"
-                  >
-                    <span style={{ backgroundColor: 'var(--logo)' }} className="w-[7px] h-[7px] rounded-[2px] shrink-0" />
-                    <span style={{ backgroundColor: 'var(--pri)' }} className="w-[8px] h-[8px] rounded-[2px] shrink-0" />
-                    <span style={{ backgroundColor: 'var(--rail-ic)' }} className="w-[6px] h-[2px] rounded-full opacity-75 shrink-0" />
-                  </div>
-                  <div
-                    style={{ backgroundColor: 'var(--panel)' }}
-                    className="flex-1 h-full rounded-[6px] p-[4px] flex flex-col justify-between gap-[3px] min-w-0"
-                  >
-                    <div className="flex items-center justify-between gap-[3px]">
-                      <div style={{ backgroundColor: 'var(--chip)' }} className="h-[7px] flex-1 rounded-full px-[3px] flex items-center">
-                        <span style={{ backgroundColor: 'var(--muted)' }} className="h-[2.5px] w-[55%] rounded-full opacity-70" />
-                      </div>
-                      <span style={{ backgroundColor: 'var(--pri)' }} className="h-[7px] w-[12px] rounded-[3px] shrink-0" />
-                    </div>
-                    <div className="flex gap-[3px] flex-1 min-h-0">
-                      <div style={{ background: 'var(--hero)' }} className="w-[38%] rounded-[4px] p-[3px] flex flex-col justify-between shrink-0">
-                        <span style={{ backgroundColor: 'var(--hero-t)' }} className="h-[3px] w-[72%] rounded-full" />
-                        <span style={{ backgroundColor: 'var(--hero-m)' }} className="h-[2.5px] w-[50%] rounded-full" />
-                      </div>
-                      <div
-                        style={{ backgroundColor: 'var(--card)', borderColor: 'var(--line)' }}
-                        className="flex-1 rounded-[4px] border p-[3px] flex flex-col justify-between min-w-0"
-                      >
-                        <span style={{ backgroundColor: 'var(--ink)' }} className="h-[3px] w-[50%] rounded-full" />
-                        <div className="grid grid-cols-4 gap-[2px]">
-                          <span style={{ backgroundColor: 'var(--m1)' }} className="h-[6px] rounded-[2px]" />
-                          <span style={{ backgroundColor: 'var(--m2)' }} className="h-[6px] rounded-[2px]" />
-                          <span style={{ backgroundColor: 'var(--m3)' }} className="h-[6px] rounded-[2px]" />
-                          <span style={{ backgroundColor: 'var(--m4)' }} className="h-[6px] rounded-[2px]" />
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Label & Selection Indicator */}
-                <div className="flex items-center justify-between gap-2 w-full min-w-0">
-                  <div className="min-w-0 flex-1 flex flex-col">
-                    <span className="t-small font-semibold text-[var(--ob-text-heading)] truncate leading-tight">
-                      {pal.name}
-                    </span>
-                  </div>
-                  {isSelected && (
-                    <span className="w-[18px] h-[18px] rounded-full bg-[var(--ob-text-heading)] text-[var(--ob-inner-bg)] flex items-center justify-center shrink-0">
-                      <Check size={11} strokeWidth={2.8} aria-hidden="true" />
-                    </span>
-                  )}
-                </div>
-              </button>
-            );
-          })}
-        </div>
+                  <span style={{ backgroundColor: 'var(--app)' }} className="w-1/3 h-full" />
+                  <span style={{ backgroundColor: 'var(--pri)' }} className="w-1/3 h-full" />
+                  <span style={{ backgroundColor: 'var(--ink)' }} className="w-1/3 h-full" />
+                </span>
+              }
+            >
+              <span className="truncate block text-[15px]">{pal.name}</span>
+            </OnbChoiceRow>
+          );
+        })}
+      </OnbRowGroup>
     </div>
   );
 };

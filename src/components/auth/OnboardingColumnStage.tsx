@@ -16,6 +16,8 @@ export interface OnboardingColumnStageProps {
   pulseKey?: number;
   /** True during final workspace launch */
   isLaunching?: boolean;
+  /** Fired once the real Step 11 ball settles and morphs cleanly into the centered Atrium diamond */
+  onLaunchLockupReady?: () => void;
   /** Compact horizontal banner mode for mobile (< lg) */
   compact?: boolean;
   /** Full-viewport unclipped stage anchored over the left column zone (desktop >= lg) */
@@ -48,6 +50,59 @@ const ROLL_STOP_DIST = 124; // lands cleanly on left half of cap, coasts smoothl
 const AIR_DRAG = 0.06; // subtle aerodynamic drag during freefall
 const FIXED_DT = 1 / 120; // deterministic fixed step for 60Hz/120Hz with half the CPU cost
 const MAX_HOVER_OFFSET_X = 56; // world units: stays firmly grounded inside the flat vermilion cap (CAP_RX = 198)
+
+// Calm continuous Step 11 -> Finale constants
+const OUTRO_GRAVITY = 1280; // lyrical, unhurried studio hang time for the final descent
+const OUTRO_DROP_Y = 300; // world units below Step 11 column cap to the seamless textured ground
+const OUTRO_REST_OFFSET_X = 460; // horizontal travel from Step 11 center to calm rest point on ground
+const OUTRO_POISE_SEC = 0.56; // quiet stillness before transformation begins
+const OUTRO_MORPH_SEC = 1.32; // slow, understated morph into flat #CF5A2E rounded diamond
+const OUTRO_CENTER_SEC = 1.95; // smooth viewport glide from left 36vw anchor to dead-center
+const OUTRO_HANDOFF_FADE_SEC = 0.14; // brief overlap under crisp vector SVG handoff
+
+// Exact official Atrium diamond geometry (in 45°-rotated space: half=80, cr=28 -> matches MARK_DIAMOND)
+const BRAND_ORANGE_RGB: readonly [number, number, number] = [207, 90, 46]; // #CF5A2E
+const LOCKUP_DESKTOP_SVG_H = 82;
+const LOCKUP_DESKTOP_VIEWBOX_H = 625;
+const LOCKUP_DESKTOP_OPTICAL_Y = 0.465;
+const LOCKUP_MOBILE_SVG_H = 128;
+const LOCKUP_MOBILE_VIEWBOX_H = 1144;
+const LOCKUP_MOBILE_MARK_SCALE = 0.8;
+const LOCKUP_MOBILE_OPTICAL_Y = 0.43;
+
+function clamp01(v: number): number {
+  return v <= 0 ? 0 : v >= 1 ? 1 : v;
+}
+
+function lerp(a: number, b: number, t: number): number {
+  return a + (b - a) * t;
+}
+
+function smoothstep(t: number): number {
+  const x = clamp01(t);
+  return x * x * (3 - 2 * x);
+}
+
+function smootherstep(t: number): number {
+  const x = clamp01(t);
+  return x * x * x * (x * (x * 6 - 15) + 10);
+}
+
+/** Traces a rounded square centered at (0,0) with half-extent h and corner radius cr */
+function traceRoundedSquare(ctx: CanvasRenderingContext2D, h: number, cr: number) {
+  const r = Math.max(0, Math.min(h, cr));
+  ctx.beginPath();
+  ctx.moveTo(-h + r, -h);
+  ctx.lineTo(h - r, -h);
+  ctx.arcTo(h, -h, h, -h + r, r);
+  ctx.lineTo(h, h - r);
+  ctx.arcTo(h, h, h - r, h, r);
+  ctx.lineTo(-h + r, h);
+  ctx.arcTo(-h, h, -h, h - r, r);
+  ctx.lineTo(-h, -h + r);
+  ctx.arcTo(-h, -h, -h + r, -h, r);
+  ctx.closePath();
+}
 
 interface BakedSprites {
   /** Fixed studio lighting sphere (peach highlight -> vermilion -> deep crimson) */
@@ -655,7 +710,14 @@ type MotionPhase =
   | 'tipping'
   | 'freefall'
   | 'roll_arrest'
-  | 'glide';
+  | 'glide'
+  | 'outro_roll'
+  | 'outro_tip'
+  | 'outro_fall'
+  | 'outro_settle'
+  | 'outro_poise'
+  | 'outro_morph'
+  | 'outro_done';
 
 interface ViewportMetrics {
   w: number;
@@ -722,6 +784,24 @@ interface PhysicsState {
   // Track last rendered time for fixed-step accumulation
   lastMs: number;
   accumSec: number;
+  // Continuous launch outro state (zero cut from Step 11 ball/column)
+  outroElapsed: number;
+  outroGroundY: number;
+  outroRestX: number;
+  outroColX: number;
+  outroColY: number;
+  outroTipX: number;
+  outroLipX: number;
+  outroGroundAlpha: number;
+  outroGroundDropPx: number;
+  outroCenterBlend: number; // 0 = left 36vw anchor, 1 = dead viewport center w*0.5
+  outroMorphT: number; // 0 = 3D lit ceramic sphere, 1 = exact flat #CF5A2E rounded diamond
+  outroPoiseSec: number;
+  outroDoneSec: number;
+  outroNotified: boolean;
+  outroMorphStartX: number;
+  outroMorphStartY: number;
+  outroMorphStartR: number;
   // Direct columns visible during transition
   visibleSteps: Set<number>;
 }
@@ -731,6 +811,7 @@ export const OnboardingColumnStage: React.FC<OnboardingColumnStageProps> = ({
   maxStep = 11,
   pulseKey = 0,
   isLaunching = false,
+  onLaunchLockupReady,
   compact = false,
   fullscreen = false,
   isAuthStage = false,
@@ -743,6 +824,10 @@ export const OnboardingColumnStage: React.FC<OnboardingColumnStageProps> = ({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const ctxRef = useRef<CanvasRenderingContext2D | null>(null);
   const isActiveRef = useRef(false);
+  const isLaunchingRef = useRef(isLaunching);
+  const onLaunchLockupReadyRef = useRef(onLaunchLockupReady);
+  isLaunchingRef.current = isLaunching;
+  onLaunchLockupReadyRef.current = onLaunchLockupReady;
   const rafRef = useRef<number | null>(null);
   const mountedRef = useRef(true);
   const prevPulseKeyRef = useRef(pulseKey);
@@ -811,6 +896,23 @@ export const OnboardingColumnStage: React.FC<OnboardingColumnStageProps> = ({
     hoverTargetX: 0,
     lastMs: 0,
     accumSec: 0,
+    outroElapsed: 0,
+    outroGroundY: initialPos.y + OUTRO_DROP_Y,
+    outroRestX: initialPos.x + OUTRO_REST_OFFSET_X,
+    outroColX: initialPos.x,
+    outroColY: initialPos.y,
+    outroTipX: initialPos.x + CAP_RX * 0.96,
+    outroLipX: initialPos.x + CAP_RX * 0.72,
+    outroGroundAlpha: 0,
+    outroGroundDropPx: 0,
+    outroCenterBlend: 0,
+    outroMorphT: 0,
+    outroPoiseSec: 0,
+    outroDoneSec: 0,
+    outroNotified: false,
+    outroMorphStartX: 0,
+    outroMorphStartY: 0,
+    outroMorphStartR: 0,
     visibleSteps: isAuthStage ? new Set() : new Set([stepIndex]),
   });
 
@@ -867,14 +969,27 @@ export const OnboardingColumnStage: React.FC<OnboardingColumnStageProps> = ({
         ctx.fillRect(0, 0, w, h);
       }
 
-      // When rendered fullscreen behind the right panel, anchor cleanly inside the left 36vw focal zone
+      // When rendered fullscreen behind the right panel, anchor cleanly inside the left 36vw focal zone;
+      // during launch outro, glide smoothly from left anchor to exact viewport center w * 0.50
       const stageW = fullscreen ? Math.min(500, Math.max(340, w * 0.36)) : w;
       const baseScale = compact
         ? Math.min((w * 0.42) / (CAP_RX * 2), (h * 0.62) / 360)
         : Math.min((stageW * 0.69) / (CAP_RX * 2), (h * 0.50) / 380);
       const finalScale = baseScale * p.zoom;
 
-      const anchorScreenX = fullscreen ? stageW * 0.50 : w * 0.50;
+      const isOutroPhase =
+        p.phase === 'outro_roll' ||
+        p.phase === 'outro_tip' ||
+        p.phase === 'outro_fall' ||
+        p.phase === 'outro_settle' ||
+        p.phase === 'outro_poise' ||
+        p.phase === 'outro_morph' ||
+        p.phase === 'outro_done';
+
+      const baseAnchorX = fullscreen ? stageW * 0.50 : w * 0.50;
+      const anchorScreenX = isOutroPhase
+        ? lerp(baseAnchorX, w * 0.50, p.outroCenterBlend)
+        : baseAnchorX;
       const anchorScreenY = compact ? h * 0.72 : h * 0.60;
 
       viewportRef.current.w = w;
@@ -884,7 +999,7 @@ export const OnboardingColumnStage: React.FC<OnboardingColumnStageProps> = ({
       viewportRef.current.anchorScreenX = anchorScreenX;
       viewportRef.current.anchorScreenY = anchorScreenY;
 
-      if (fullscreen && container.parentElement) {
+      if (fullscreen && container.parentElement && !isOutroPhase) {
         const restZoom = isFinalStep || p.toStep >= maxStep ? 0.88 : 1.0;
         const ballTopY = Math.round(anchorScreenY + (10 - 2 * BALL_R) * baseScale * restZoom);
         if (lastBallTopYRef.current !== ballTopY) {
@@ -915,14 +1030,15 @@ export const OnboardingColumnStage: React.FC<OnboardingColumnStageProps> = ({
         ctx.restore();
       }
 
-      // Subtle warm bounce glow via tight pre-baked sprite (zero fullscreen fillRect gradient)
-      if (p.ballAlpha > 0.02) {
+      // Subtle warm bounce glow via tight pre-baked sprite (relaxes away calmly during morph)
+      const outroGlowFade = isOutroPhase ? 1 - smoothstep(p.outroMorphT / 0.55) : 1;
+      if (p.ballAlpha > 0.02 && outroGlowFade > 0.02) {
         const sphereScreenX = anchorScreenX + (p.bx - p.camX) * finalScale;
         const sphereScreenY = anchorScreenY + (p.by - p.camY) * finalScale - BALL_R * 0.85 * finalScale;
-        const glowDraw = Math.min(stageW * 0.92, h * (isLaunching ? 0.88 : 0.74));
+        const glowDraw = Math.min(stageW * 0.92, h * (isLaunchingRef.current ? 0.88 : 0.74));
         const boost = isFinalStep || p.toStep >= maxStep ? 0.85 : 0.58;
         ctx.save();
-        ctx.globalAlpha = p.ballAlpha * boost;
+        ctx.globalAlpha = p.ballAlpha * boost * outroGlowFade;
         ctx.drawImage(
           sprites.ballGlow,
           sphereScreenX + BALL_R * 0.18 * finalScale - glowDraw * 0.5,
@@ -1020,6 +1136,139 @@ export const OnboardingColumnStage: React.FC<OnboardingColumnStageProps> = ({
         }
       }
 
+      // 1d. Seamless edge-to-edge textured monolith ground for continuous Step 11 finale
+      if (isOutroPhase && p.outroGroundAlpha > 0.008) {
+        const contactLineY =
+          anchorScreenY + (p.outroGroundY - p.camY) * finalScale + 10 * finalScale + p.outroGroundDropPx;
+        const deckBackPx = 38 * finalScale;
+        const deckFrontPx = 34 * finalScale;
+        const floorTopY = contactLineY - deckBackPx;
+        const lipY = contactLineY + deckFrontPx;
+
+        if (floorTopY < h + 40) {
+          const grainPat = ctx.createPattern(getGrainTile(), 'repeat');
+          ctx.save();
+          ctx.globalAlpha = clamp01(p.outroGroundAlpha);
+
+          // Full-width monolith vertical wall (exact column body palette, zero hard edge cut)
+          const wallGrad = ctx.createLinearGradient(0, lipY, w, lipY);
+          wallGrad.addColorStop(0.0, '#1D0000');
+          wallGrad.addColorStop(0.24, '#2E0000');
+          wallGrad.addColorStop(0.52, '#5C0200');
+          wallGrad.addColorStop(0.76, '#A61202');
+          wallGrad.addColorStop(0.92, '#D83416');
+          wallGrad.addColorStop(1.0, '#E85C3A');
+          ctx.fillStyle = wallGrad;
+          ctx.fillRect(0, lipY - 4, w, Math.max(0, h - lipY + 60));
+
+          // Soft shadow crease immediately beneath overhanging top lip
+          const creaseGrad = ctx.createLinearGradient(0, lipY - 2, 0, lipY + 190 * finalScale);
+          creaseGrad.addColorStop(0, 'rgba(18, 0, 0, 0.34)');
+          creaseGrad.addColorStop(0.32, 'rgba(18, 0, 0, 0.10)');
+          creaseGrad.addColorStop(1, 'rgba(18, 0, 0, 0)');
+          ctx.fillStyle = creaseGrad;
+          ctx.fillRect(0, lipY - 2, w, 190 * finalScale);
+
+          if (grainPat) {
+            ctx.save();
+            ctx.beginPath();
+            ctx.rect(0, lipY - 4, w, Math.max(0, h - lipY + 60));
+            ctx.clip();
+            ctx.translate(-(p.camX * finalScale) % 256, 0);
+            ctx.globalCompositeOperation = 'overlay';
+            ctx.globalAlpha = clamp01(p.outroGroundAlpha) * 0.25;
+            ctx.fillStyle = grainPat;
+            ctx.fillRect(-256, lipY - 4, w + 512, Math.max(0, h - lipY + 60));
+            ctx.restore();
+          }
+
+          // Full-width flat vermilion top deck (exact column cap palette + stipple grain)
+          const deckGrad = ctx.createLinearGradient(w * 0.12, floorTopY, w * 0.92, lipY);
+          deckGrad.addColorStop(0.0, '#BE0000');
+          deckGrad.addColorStop(0.45, '#E40200');
+          deckGrad.addColorStop(0.82, '#FB1D00');
+          deckGrad.addColorStop(1.0, '#FF4420');
+          ctx.fillStyle = deckGrad;
+          ctx.fillRect(0, floorTopY, w, Math.max(2, lipY - floorTopY));
+
+          // Delicate key-lamp rim kiss along the front horizon lip
+          const lipKiss = ctx.createLinearGradient(w * 0.35, lipY - 4, w, lipY - 4);
+          lipKiss.addColorStop(0, 'rgba(255, 196, 170, 0)');
+          lipKiss.addColorStop(1, 'rgba(255, 196, 170, 0.24)');
+          ctx.fillStyle = lipKiss;
+          ctx.fillRect(0, lipY - 3, w, 3);
+
+          if (grainPat) {
+            ctx.save();
+            ctx.beginPath();
+            ctx.rect(0, floorTopY, w, Math.max(2, lipY - floorTopY));
+            ctx.clip();
+            ctx.translate(-(p.camX * finalScale) % 256, 0);
+            ctx.globalCompositeOperation = 'soft-light';
+            ctx.globalAlpha = clamp01(p.outroGroundAlpha) * 0.15;
+            ctx.fillStyle = grainPat;
+            ctx.fillRect(-256, floorTopY, w + 512, Math.max(2, lipY - floorTopY));
+            ctx.restore();
+          }
+
+          // Cast shadow & pinpoint contact AO kiss anchored cleanly onto the deck plane
+          const shadowFade = 1 - smoothstep(p.outroMorphT / 0.48);
+          const heightAboveDeck = p.outroGroundY - p.by;
+          if (shadowFade > 0.01 && heightAboveDeck >= -30) {
+            const hf = Math.max(0, heightAboveDeck);
+            const altNorm = hf / 280;
+            const rayCos = -0.87;
+            const raySin = 0.49;
+            const rayAngle = Math.atan2(raySin, rayCos);
+            const ballScreenX = anchorScreenX + (p.bx - p.camX) * finalScale;
+            const projX = ballScreenX + hf * rayCos * 0.44 * finalScale;
+            const projY = contactLineY + Math.max(0, hf * raySin * 0.24 * finalScale);
+            const castAlpha = (0.86 / (1 + altNorm * 1.75)) * shadowFade;
+
+            ctx.save();
+            ctx.beginPath();
+            ctx.rect(0, floorTopY, w, Math.max(2, lipY - floorTopY));
+            ctx.clip();
+
+            if (castAlpha > 0.015) {
+              const csScaleX = finalScale * (1 + altNorm * 0.28);
+              const csScaleY = finalScale * (1 + altNorm * 0.40);
+              ctx.save();
+              ctx.translate(projX, projY);
+              ctx.rotate(rayAngle);
+              ctx.globalAlpha = clamp01(p.outroGroundAlpha * castAlpha);
+              ctx.drawImage(
+                sprites.castShadow,
+                -56 * csScaleX,
+                -(sprites.castShadowH * 0.5) * csScaleY,
+                sprites.castShadowW * csScaleX,
+                sprites.castShadowH * csScaleY
+              );
+              ctx.restore();
+            }
+
+            const contactAlpha = Math.exp(-hf / 22) * shadowFade;
+            if (contactAlpha > 0.02) {
+              const ctDrawW = sprites.contactShadowW * finalScale;
+              const ctDrawH = sprites.contactShadowH * finalScale;
+              ctx.save();
+              ctx.globalAlpha = clamp01(p.outroGroundAlpha * contactAlpha);
+              ctx.drawImage(
+                sprites.contactShadow,
+                ballScreenX - ctDrawW * 0.5,
+                contactLineY - ctDrawH * 0.5,
+                ctDrawW,
+                ctDrawH
+              );
+              ctx.restore();
+            }
+            ctx.restore();
+          }
+
+          ctx.restore();
+        }
+      }
+
       // 2. Render only active + adjacent transition columns (hidden lower column stays unseen at rest)
       const sortedVisible = Array.from(p.visibleSteps).sort((a, b) => a - b);
 
@@ -1028,12 +1277,13 @@ export const OnboardingColumnStage: React.FC<OnboardingColumnStageProps> = ({
         const sx = anchorScreenX + (colPos.x - p.camX) * finalScale;
         const sy = anchorScreenY + (colPos.y - p.camY) * finalScale;
 
-        // Soft atmospheric perspective fade into #FAF9F7 with distance from camera focus
+        // Soft atmospheric perspective fade into #FAF9F7 / #FFFFFF with distance from camera focus
         const distNorm = Math.hypot(
           (colPos.x - p.camX) / COL_SPACING_X,
           (colPos.y - p.camY) / Math.max(200, COL_STEP_DROP_Y * 1.35)
         );
-        const colAlpha = Math.max(0, Math.min(1, 1 - Math.max(0, distNorm - 0.20) * 0.88));
+        const morphFade = isOutroPhase ? 1 - smoothstep(p.outroMorphT / 0.5) : 1;
+        const colAlpha = Math.max(0, Math.min(1, 1 - Math.max(0, distNorm - 0.20) * 0.88)) * morphFade;
         if (colAlpha <= 0.01) continue;
 
         ctx.save();
@@ -1118,62 +1368,131 @@ export const OnboardingColumnStage: React.FC<OnboardingColumnStageProps> = ({
         ctx.restore();
       }
 
-      // 3. Draw Sphere: fixed room lighting + physically rotating stippled surface grain (zero bounce/squash!)
+      // 3. Draw Sphere: fixed room lighting + rotating grain, smoothly morphing into flat #CF5A2E diamond during outro_morph
       if (p.ballAlpha > 0.01) {
-        const contactScreenX = anchorScreenX + (p.bx - p.camX) * finalScale;
-        const contactScreenY =
-          anchorScreenY + (p.by - p.camY) * finalScale + 10 * finalScale + floorRisePx;
-        const ballVisualScale = finalScale * Math.min(1, p.ballScale);
-        const drawBallSize = sprites.ballSize * ballVisualScale;
-        const sphereCenterX = contactScreenX;
-        const sphereCenterY = contactScreenY - BALL_R * ballVisualScale;
+        const isMorphOrDone = p.phase === 'outro_morph' || p.phase === 'outro_done';
 
-        // Velocity-coupled ember wake streaming strictly opposite the sphere's real motion vector
-        if (p.wakeAlpha > 0.015) {
-          const speed = Math.hypot(p.vx, p.vy);
-          if (speed > 40) {
-            const moveAngle = Math.atan2(p.vy, p.vx);
-            const stretch = Math.min(1.65, 0.55 + speed / 780);
-            const wakeDrawW = BALL_R * 2.9 * stretch * ballVisualScale;
-            const wakeDrawH = BALL_R * 2.1 * (1 - Math.min(0.28, speed / 3600)) * ballVisualScale;
+        if (isMorphOrDone) {
+          const t = p.phase === 'outro_done' ? 1 : p.outroMorphT;
+          const shapeEase = smootherstep(t);
+          const colorEase = smoothstep(clamp01((t - 0.08) / 0.72));
+          const rotEase = smootherstep(clamp01(t / 0.88));
+
+          const svgScale = compact
+            ? (LOCKUP_MOBILE_SVG_H / LOCKUP_MOBILE_VIEWBOX_H) * LOCKUP_MOBILE_MARK_SCALE
+            : LOCKUP_DESKTOP_SVG_H / LOCKUP_DESKTOP_VIEWBOX_H;
+          const targetCenterX = w * 0.5;
+          const targetCenterY = h * (compact ? LOCKUP_MOBILE_OPTICAL_Y : LOCKUP_DESKTOP_OPTICAL_Y);
+          const targetHalf = 80.0 * svgScale;
+          const targetCornerR = 28.0 * svgScale;
+
+          const startR = p.outroMorphStartR > 0 ? p.outroMorphStartR : BALL_R * finalScale;
+          const cx = lerp(p.outroMorphStartX, targetCenterX, shapeEase);
+          const cy = lerp(p.outroMorphStartY, targetCenterY, shapeEase);
+          const halfSide = lerp(startR, targetHalf, shapeEase);
+          const cornerR = lerp(startR, targetCornerR, shapeEase);
+          const angle = lerp(0, Math.PI / 4, rotEase);
+
+          // Fade canvas diamond smoothly right after crisp SVG diamond takes over on top
+          const handoffFade =
+            p.phase === 'outro_done'
+              ? 1 - clamp01(p.outroDoneSec / OUTRO_HANDOFF_FADE_SEC)
+              : 1;
+
+          if (handoffFade > 0.004) {
             ctx.save();
-            ctx.translate(sphereCenterX, sphereCenterY);
-            ctx.rotate(moveAngle);
-            ctx.globalAlpha = Math.max(0, Math.min(0.9, p.wakeAlpha));
-            ctx.drawImage(
-              sprites.emberWake,
-              -wakeDrawW * 0.78,
-              -wakeDrawH * 0.5,
-              wakeDrawW,
-              wakeDrawH
-            );
+            ctx.globalAlpha = clamp01(p.ballAlpha * handoffFade);
+            ctx.translate(cx, cy);
+            ctx.rotate(angle);
+            traceRoundedSquare(ctx, halfSide, cornerR);
+            ctx.clip();
+
+            // Base brand orange fill emerges smoothly underneath relaxing ceramic studio light
+            ctx.fillStyle = `rgb(${BRAND_ORANGE_RGB[0]}, ${BRAND_ORANGE_RGB[1]}, ${BRAND_ORANGE_RGB[2]})`;
+            ctx.fillRect(-halfSide - 2, -halfSide - 2, (halfSide + 2) * 2, (halfSide + 2) * 2);
+
+            const litFade = 1 - colorEase;
+            if (litFade > 0.006) {
+              const spriteDraw = halfSide * (sprites.ballSize / BALL_R);
+              ctx.save();
+              ctx.rotate(-angle); // keep studio room lighting anchored while silhouette aligns
+              ctx.globalAlpha = clamp01(p.ballAlpha * handoffFade * litFade);
+              ctx.drawImage(
+                sprites.ballLit,
+                -spriteDraw * 0.5,
+                -spriteDraw * 0.5,
+                spriteDraw,
+                spriteDraw
+              );
+              ctx.rotate(p.theta);
+              ctx.drawImage(
+                sprites.ballGrain,
+                -spriteDraw * 0.5,
+                -spriteDraw * 0.5,
+                spriteDraw,
+                spriteDraw
+              );
+              ctx.restore();
+            }
+
             ctx.restore();
           }
+        } else {
+          const contactScreenX = anchorScreenX + (p.bx - p.camX) * finalScale;
+          const contactScreenY =
+            anchorScreenY + (p.by - p.camY) * finalScale + 10 * finalScale + floorRisePx;
+          const ballVisualScale = finalScale * Math.min(1, p.ballScale);
+          const drawBallSize = sprites.ballSize * ballVisualScale;
+          const sphereCenterX = contactScreenX;
+          const sphereCenterY = contactScreenY - BALL_R * ballVisualScale;
+
+          // Velocity-coupled ember wake streaming strictly opposite the sphere's real motion vector
+          if (p.wakeAlpha > 0.015) {
+            const speed = Math.hypot(p.vx, p.vy);
+            if (speed > 40) {
+              const moveAngle = Math.atan2(p.vy, p.vx);
+              const stretch = Math.min(1.65, 0.55 + speed / 780);
+              const wakeDrawW = BALL_R * 2.9 * stretch * ballVisualScale;
+              const wakeDrawH = BALL_R * 2.1 * (1 - Math.min(0.28, speed / 3600)) * ballVisualScale;
+              ctx.save();
+              ctx.translate(sphereCenterX, sphereCenterY);
+              ctx.rotate(moveAngle);
+              ctx.globalAlpha = Math.max(0, Math.min(0.9, p.wakeAlpha));
+              ctx.drawImage(
+                sprites.emberWake,
+                -wakeDrawW * 0.78,
+                -wakeDrawH * 0.5,
+                wakeDrawW,
+                wakeDrawH
+              );
+              ctx.restore();
+            }
+          }
+
+          ctx.save();
+          ctx.globalAlpha = Math.max(0, Math.min(1, p.ballAlpha));
+          ctx.beginPath();
+          ctx.arc(sphereCenterX, sphereCenterY, BALL_R * ballVisualScale, 0, Math.PI * 2);
+          ctx.clip();
+
+          // Fixed studio lighting layer
+          ctx.drawImage(
+            sprites.ballLit,
+            sphereCenterX - drawBallSize * 0.5,
+            sphereCenterY - drawBallSize * 0.5,
+            drawBallSize,
+            drawBallSize
+          );
+
+          // Physically rotated pre-tinted stipple disc (single hardware source-over pass — zero CPU readback)
+          ctx.save();
+          ctx.translate(sphereCenterX, sphereCenterY);
+          ctx.rotate(p.theta);
+          ctx.drawImage(sprites.ballGrain, -drawBallSize * 0.5, -drawBallSize * 0.5, drawBallSize, drawBallSize);
+          ctx.restore();
+
+          ctx.restore();
         }
-
-        ctx.save();
-        ctx.globalAlpha = Math.max(0, Math.min(1, p.ballAlpha));
-        ctx.beginPath();
-        ctx.arc(sphereCenterX, sphereCenterY, BALL_R * ballVisualScale, 0, Math.PI * 2);
-        ctx.clip();
-
-        // Fixed studio lighting layer
-        ctx.drawImage(
-          sprites.ballLit,
-          sphereCenterX - drawBallSize * 0.5,
-          sphereCenterY - drawBallSize * 0.5,
-          drawBallSize,
-          drawBallSize
-        );
-
-        // Physically rotated pre-tinted stipple disc (single hardware source-over pass — zero CPU readback)
-        ctx.save();
-        ctx.translate(sphereCenterX, sphereCenterY);
-        ctx.rotate(p.theta);
-        ctx.drawImage(sprites.ballGrain, -drawBallSize * 0.5, -drawBallSize * 0.5, drawBallSize, drawBallSize);
-        ctx.restore();
-
-        ctx.restore();
       }
 
       ctx.restore();
@@ -1193,7 +1512,7 @@ export const OnboardingColumnStage: React.FC<OnboardingColumnStageProps> = ({
         rafRef.current = null;
       }
     };
-  }, [compact, fullscreen, isFinalStep, isLaunching, maxStep, transparentBackdrop]);
+  }, [compact, fullscreen, isFinalStep, maxStep, transparentBackdrop]);
 
   const stepPhysics = (dt: number) => {
     const p = physRef.current;
@@ -1480,6 +1799,153 @@ export const OnboardingColumnStage: React.FC<OnboardingColumnStageProps> = ({
         p.bx = targetPos.x + targetLean;
         p.by = targetPos.y;
       }
+    } else if (p.phase === 'outro_roll') {
+      p.outroElapsed += dt;
+      p.outroCenterBlend = smootherstep(clamp01(p.outroElapsed / OUTRO_CENTER_SEC));
+      p.outroGroundAlpha = smoothstep(clamp01((p.outroElapsed - 0.18) / 0.85));
+      p.wakeAlpha = 0;
+      p.authGlowAlpha = 0;
+
+      // Quiet, weighty roll rightward off the real Step 11 column cap
+      const cruiseVx = compact ? 210 : 250;
+      p.vx += (cruiseVx - p.vx) * Math.min(1, 3.8 * dt);
+      p.bx += p.vx * dt;
+      p.by = p.outroColY;
+      p.omega = p.vx / BALL_R;
+      p.theta += p.omega * dt;
+
+      if (p.bx >= p.outroLipX) {
+        p.vy = 0;
+        p.phase = 'outro_tip';
+      }
+    } else if (p.phase === 'outro_tip') {
+      p.outroElapsed += dt;
+      p.outroCenterBlend = smootherstep(clamp01(p.outroElapsed / OUTRO_CENTER_SEC));
+      p.outroGroundAlpha = smoothstep(clamp01((p.outroElapsed - 0.18) / 0.85));
+
+      const span = Math.max(12, p.outroTipX - p.outroLipX);
+      const tipProgress = clamp01((p.bx - p.outroLipX) / span);
+      const phi = tipProgress * (Math.PI * 0.34);
+      const tangentialG = (5 / 7) * OUTRO_GRAVITY * Math.max(0.18, Math.sin(phi));
+      p.vy += tangentialG * dt;
+      const targetTipVx = compact ? 220 : 265;
+      p.vx += (targetTipVx - p.vx) * Math.min(1, 4.2 * dt);
+      p.bx += p.vx * dt;
+      p.by += p.vy * dt;
+      p.omega = (Math.hypot(p.vx, p.vy * 0.4) / BALL_R) * 0.96;
+      p.theta += p.omega * dt;
+
+      if (p.bx >= p.outroTipX) {
+        const touchdownX = p.outroRestX - (compact ? 145 : 195);
+        const remDropY = Math.max(12, p.outroGroundY - p.by);
+        const disc = p.vy * p.vy + 2 * OUTRO_GRAVITY * remDropY;
+        const tFall = Math.max(0.12, (-p.vy + Math.sqrt(disc)) / OUTRO_GRAVITY);
+        const dragComp = Math.max(0.85, 1 - 0.5 * AIR_DRAG * tFall);
+        p.vx = (touchdownX - p.bx) / (tFall * dragComp);
+        p.phase = 'outro_fall';
+      }
+    } else if (p.phase === 'outro_fall') {
+      p.outroElapsed += dt;
+      p.outroCenterBlend = smootherstep(clamp01(p.outroElapsed / OUTRO_CENTER_SEC));
+      p.outroGroundAlpha = smoothstep(clamp01((p.outroElapsed - 0.18) / 0.85));
+
+      p.vy += OUTRO_GRAVITY * dt;
+      p.vx *= Math.max(0, 1 - AIR_DRAG * dt);
+      p.bx += p.vx * dt;
+      p.by += p.vy * dt;
+      p.omega *= Math.max(0, 1 - 0.08 * dt);
+      p.theta += p.omega * dt;
+
+      if (p.vy > 0 && p.by >= p.outroGroundY) {
+        const impactVy = p.vy;
+        p.by = p.outroGroundY;
+        p.vy = 0;
+
+        // Soft velvety weight absorption (zero bounce, zero harsh shake)
+        p.camVy += Math.min(52, impactVy * 0.055);
+
+        const remRoll = p.outroRestX - p.bx;
+        const rollDir = Math.sign(remRoll) || 1;
+        const dist = Math.max(18, Math.abs(remRoll));
+        const postImpactVx = ((5 / 7) * p.vx + (2 / 7) * p.omega * BALL_R) * 0.78;
+        const entrySpeed = Math.max(140, Math.min(310, Math.abs(postImpactVx)));
+        p.rollDir = rollDir;
+        p.vx = rollDir * entrySpeed;
+        p.arrestDecel = (entrySpeed * entrySpeed) / (2 * dist);
+        p.phase = 'outro_settle';
+      }
+    } else if (p.phase === 'outro_settle') {
+      p.outroElapsed += dt;
+      p.outroCenterBlend = smootherstep(clamp01(p.outroElapsed / OUTRO_CENTER_SEC));
+      p.outroGroundAlpha = 1;
+
+      const rem = (p.outroRestX - p.bx) * p.rollDir;
+      const spd = p.vx * p.rollDir;
+      if (rem <= 0.6 || spd <= 5) {
+        p.bx = p.outroRestX;
+        p.by = p.outroGroundY;
+        p.vx = 0;
+        p.vy = 0;
+        p.omega = 0;
+        p.outroPoiseSec = 0;
+        p.phase = 'outro_poise';
+      } else {
+        const nextSpd = Math.max(0, spd - p.arrestDecel * dt);
+        p.vx = p.rollDir * nextSpd;
+        p.bx += p.vx * dt;
+        if ((p.outroRestX - p.bx) * p.rollDir <= 0) {
+          p.bx = p.outroRestX;
+          p.vx = 0;
+          p.omega = 0;
+          p.outroPoiseSec = 0;
+          p.phase = 'outro_poise';
+        } else {
+          p.omega = p.vx / BALL_R;
+          p.theta += p.omega * dt;
+        }
+        p.by = p.outroGroundY;
+      }
+    } else if (p.phase === 'outro_poise') {
+      p.outroElapsed += dt;
+      p.outroCenterBlend = 1;
+      p.outroGroundAlpha = 1;
+      p.outroPoiseSec += dt;
+
+      if (p.outroPoiseSec >= OUTRO_POISE_SEC) {
+        // Snapshot exact current pixel center & radius for 0px-jump morph into SVG MARK_DIAMOND
+        const vp = viewportRef.current;
+        const currentScale = vp.baseScale * p.zoom;
+        p.outroMorphStartX = vp.anchorScreenX + (p.bx - p.camX) * currentScale;
+        p.outroMorphStartY =
+          vp.anchorScreenY + (p.by - p.camY) * currentScale + 10 * currentScale - BALL_R * currentScale;
+        p.outroMorphStartR = BALL_R * currentScale;
+        p.outroMorphT = 0;
+        p.phase = 'outro_morph';
+      }
+    } else if (p.phase === 'outro_morph') {
+      p.outroElapsed += dt;
+      p.outroCenterBlend = 1;
+      p.outroMorphT = clamp01(p.outroMorphT + dt / OUTRO_MORPH_SEC);
+
+      // Textured monolith ground lowers and dissolves peacefully into pure white
+      const gEase = smootherstep(clamp01(p.outroMorphT / 0.85));
+      p.outroGroundDropPx = gEase * (compact ? 110 : 190);
+      p.outroGroundAlpha = 1 - smoothstep(clamp01(p.outroMorphT / 0.68));
+
+      if (p.outroMorphT >= 1) {
+        p.outroMorphT = 1;
+        p.outroGroundAlpha = 0;
+        p.outroDoneSec = 0;
+        p.phase = 'outro_done';
+        if (!p.outroNotified) {
+          p.outroNotified = true;
+          onLaunchLockupReadyRef.current?.();
+        }
+      }
+    } else if (p.phase === 'outro_done') {
+      p.outroDoneSec += dt;
+      p.outroGroundAlpha = 0;
+      p.outroMorphT = 1;
     }
 
     // --- 2. Weighted Fluid-Head Cinema Camera Rig ---
@@ -1602,25 +2068,67 @@ export const OnboardingColumnStage: React.FC<OnboardingColumnStageProps> = ({
       camOmega = 6.2;
       camZeta = 0.98;
       zOmega = 4.0;
+    } else if (p.phase === 'outro_roll') {
+      const lipSpan = Math.max(1, p.outroLipX - p.outroColX);
+      const frac = clamp01((p.bx - p.outroColX) / lipSpan);
+      const sm = smoothstep(frac);
+      camTargetX = lerp(p.outroColX, p.bx + p.vx * 0.18, sm);
+      camTargetY = lerp(p.outroColY, p.outroColY + 55, sm);
+      zoomTarget = lerp(0.88, 0.80, sm);
+      camOmega = 4.0;
+      camZeta = 1.02;
+      zOmega = 2.6;
+      zZeta = 1.02;
+    } else if (p.phase === 'outro_tip' || p.phase === 'outro_fall') {
+      const dropSpanOutro = Math.max(1, p.outroGroundY - p.outroColY);
+      const df = clamp01((p.by - p.outroColY) / dropSpanOutro);
+      camTargetX = lerp(p.bx, p.outroRestX, df * 0.35);
+      camTargetY = lerp(p.outroColY + 55, p.outroGroundY - 36, smoothstep(df));
+      zoomTarget = lerp(0.80, 0.78, Math.sin(df * Math.PI) * 0.65);
+      camOmega = 4.8;
+      camZeta = 1.02;
+      zOmega = 2.8;
+      zZeta = 1.02;
+    } else if (p.phase === 'outro_settle' || p.phase === 'outro_poise') {
+      // Serene horizontal resolve centering the quiet ball above the matching ground plane
+      const remFrac = clamp01(Math.abs(p.outroRestX - p.bx) / 220);
+      camTargetX = p.outroRestX - (p.outroRestX - p.bx) * (0.3 * remFrac);
+      camTargetY = p.outroGroundY - (compact ? 26 : 38);
+      zoomTarget = compact ? 0.90 : 0.86;
+      camOmega = 3.8;
+      camZeta = 1.06;
+      zOmega = 2.2;
+      zZeta = 1.06;
+    } else if (p.phase === 'outro_morph' || p.phase === 'outro_done') {
+      // Hold camera steady while screen-space morph takes over cleanly with zero camera drift
+      camTargetX = p.camX;
+      camTargetY = p.camY;
+      zoomTarget = p.zoom;
+      p.camVx = 0;
+      p.camVy = 0;
+      p.zoomV = 0;
     }
 
     // Semi-implicit Euler damped spring-arm (zero sloppy overshoot)
-    const cax = camOmega * camOmega * (camTargetX - p.camX) - 2 * camZeta * camOmega * p.camVx;
-    const cay = camOmega * camOmega * (camTargetY - p.camY) - 2 * camZeta * camOmega * p.camVy;
-    p.camVx += cax * dt;
-    p.camVy += cay * dt;
-    p.camX += p.camVx * dt;
-    p.camY += p.camVy * dt;
+    if (p.phase !== 'outro_morph' && p.phase !== 'outro_done') {
+      const cax = camOmega * camOmega * (camTargetX - p.camX) - 2 * camZeta * camOmega * p.camVx;
+      const cay = camOmega * camOmega * (camTargetY - p.camY) - 2 * camZeta * camOmega * p.camVy;
+      p.camVx += cax * dt;
+      p.camVy += cay * dt;
+      p.camX += p.camVx * dt;
+      p.camY += p.camVy * dt;
 
-    // Heavier fluid-head dolly inertia on zoom lens
-    const za = zOmega * zOmega * (zoomTarget - p.zoom) - 2 * zZeta * zOmega * p.zoomV;
-    p.zoomV += za * dt;
-    p.zoom += p.zoomV * dt;
+      // Heavier fluid-head dolly inertia on zoom lens
+      const za = zOmega * zOmega * (zoomTarget - p.zoom) - 2 * zZeta * zOmega * p.zoomV;
+      p.zoomV += za * dt;
+      p.zoom += p.zoomV * dt;
+    }
   };
 
   const isSystemAtRest = (): boolean => {
     const p = physRef.current;
     if (p.phase === 'auth_idle') return true;
+    if (p.phase === 'outro_done') return p.outroDoneSec >= OUTRO_HANDOFF_FADE_SEC;
     if (p.phase !== 'settled') return false;
     const targetPos = columnWorldCenter(p.toStep);
     const restZoom = isFinalStep || p.toStep >= maxStep ? 0.88 : 1.0;
@@ -1958,6 +2466,84 @@ export const OnboardingColumnStage: React.FC<OnboardingColumnStageProps> = ({
     p.leanHoldSec = 0.24;
     startLoop();
   }, [pulseKey, maxStep, isFinalStep]);
+
+  // Continuous Step 11 -> Finale launch choreography (uses the EXACT real Step 11 ball, column & camera)
+  useEffect(() => {
+    const p = physRef.current;
+    const inOutro =
+      p.phase === 'outro_roll' ||
+      p.phase === 'outro_tip' ||
+      p.phase === 'outro_fall' ||
+      p.phase === 'outro_settle' ||
+      p.phase === 'outro_poise' ||
+      p.phase === 'outro_morph' ||
+      p.phase === 'outro_done';
+
+    if (!isLaunching) {
+      if (inOutro) {
+        const colPos = columnWorldCenter(stepIndex);
+        p.phase = 'settled';
+        p.bx = colPos.x;
+        p.by = colPos.y;
+        p.vx = 0;
+        p.vy = 0;
+        p.omega = 0;
+        p.camX = colPos.x;
+        p.camY = colPos.y;
+        p.camVx = 0;
+        p.camVy = 0;
+        p.zoom = isFinalStep || stepIndex >= maxStep ? 0.88 : 1.0;
+        p.zoomV = 0;
+        p.outroGroundAlpha = 0;
+        p.outroGroundDropPx = 0;
+        p.outroCenterBlend = 0;
+        p.outroMorphT = 0;
+        p.outroNotified = false;
+        p.visibleSteps = new Set([stepIndex]);
+        drawFrameRef.current();
+      }
+      return;
+    }
+
+    if (isAuthStage || inOutro) return;
+
+    if (prefersReducedMotion()) {
+      p.phase = 'outro_done';
+      p.outroDoneSec = OUTRO_HANDOFF_FADE_SEC;
+      p.outroGroundAlpha = 0;
+      p.outroMorphT = 1;
+      if (!p.outroNotified) {
+        p.outroNotified = true;
+        onLaunchLockupReadyRef.current?.();
+      }
+      drawFrameRef.current();
+      return;
+    }
+
+    const colPos = columnWorldCenter(p.toStep);
+    p.outroColX = colPos.x;
+    p.outroColY = colPos.y;
+    p.outroLipX = colPos.x + CAP_RX * 0.72;
+    p.outroTipX = colPos.x + CAP_RX * 0.96;
+    p.outroGroundY = colPos.y + OUTRO_DROP_Y;
+    p.outroRestX = colPos.x + OUTRO_REST_OFFSET_X;
+    p.outroElapsed = 0;
+    p.outroGroundAlpha = 0;
+    p.outroGroundDropPx = 0;
+    p.outroCenterBlend = 0;
+    p.outroMorphT = 0;
+    p.outroPoiseSec = 0;
+    p.outroDoneSec = 0;
+    p.outroNotified = false;
+    p.leanHoldSec = 0;
+    p.leanTarget = 0;
+    p.hoverTargetX = 0;
+    p.vx = Math.max(24, p.vx);
+    p.vy = 0;
+    p.visibleSteps = new Set([p.toStep]);
+    p.phase = 'outro_roll';
+    startLoop();
+  }, [isLaunching, isAuthStage, isFinalStep, maxStep, stepIndex]);
 
   return (
     <div
