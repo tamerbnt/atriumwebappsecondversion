@@ -51,27 +51,24 @@ const AIR_DRAG = 0.06; // subtle aerodynamic drag during freefall
 const FIXED_DT = 1 / 120; // deterministic fixed step for 60Hz/120Hz with half the CPU cost
 const MAX_HOVER_OFFSET_X = 56; // world units: stays firmly grounded inside the flat vermilion cap (CAP_RX = 198)
 
-// Continuous Step 11 -> Finale constants (exact gravity & drop rhythm continuity with normal steps)
-const OUTRO_GRAVITY = GRAVITY; // identical Newtonian weight & hang time as Steps 0..11
-const OUTRO_DROP_Y = COL_STEP_DROP_Y; // exact same 265-unit vertical step drop onto the mountain plateau
-const OUTRO_TOUCHDOWN_OFFSET_X = COL_SPACING_X - ROLL_STOP_DIST; // exact same +436 horizontal arc as a normal step!
-const OUTRO_ROLL_TRAVEL_DESKTOP = 780; // long lateral tracking roll so camera genuinely leaves the column behind
-const OUTRO_ROLL_TRAVEL_COMPACT = 470;
-const OUTRO_HERO_ZOOM_DESKTOP = 1.04; // sweeping hero push-in after wide establishing crane
-const OUTRO_HERO_ZOOM_COMPACT = 0.98;
-const OUTRO_POISE_SEC = 0.58; // quiet sculptural stillness before transformation begins
-const OUTRO_MORPH_SEC = 1.32; // slow, understated morph into flat #CF5A2E rounded diamond
-const OUTRO_HANDOFF_FADE_SEC = 0.14; // brief overlap under crisp vector SVG handoff
+// Continuous Step 11 -> Option B ("Thermal Cushion Arrest") desktop cinema finale constants
+const OUTRO_CUSHION_START_DY = 540;  // Long pure-gravity freefall (>2 column drops) so the ball genuinely accelerates
+const OUTRO_CUSHION_FULL_DY = 1860;  // Deep silky buoyancy envelope matching the 2.35s liquid silk gradient return
+const OUTRO_FALL_MAX_SEC = 2.75;     // Generous cap so viscous tail finishes luxuriously into suspended stillness
+const OUTRO_SETTLE_SEC = 0.56;       // Calm poised breath of stillness bathed in settled diagonal silk drapes
+const OUTRO_FLATTEN_SEC = 1.38;      // Slow, sculptural directional light-exposure flattening: ceramic -> #CF5A2E diamond
+const OUTRO_HERO_HOLD_SEC = 0.24;    // Serene lock beat on exact flat diamond before aperture blossom handoff
+const OUTRO_HANDOFF_FADE_SEC = 0.28; // Imperceptible overlap under crisp vector SVG diamond
 
-// Exact official Atrium diamond geometry (in 45°-rotated space: half=80, cr=28 -> matches MARK_DIAMOND)
+// Hero radii & target official rounded diamond sizes (EXACTLY matched by AtriumLaunchLoader handoffMode="aperture_blossom")
+const HERO_SPHERE_R_DESKTOP = 58;
+const HERO_SPHERE_R_MOBILE = 32;
+const HERO_DIAMOND_HALF_DESKTOP = 50; // optical area match: sqrt(pi * 58^2 / 3.89) ≈ 52.1px
+const HERO_DIAMOND_HALF_MOBILE = 28;  // optical area match with 32px radius circle
+
+// Exact official Atrium diamond geometry (in 45°-rotated space: cornerR / half = 28 / 80 = 0.35)
 const BRAND_ORANGE_RGB: readonly [number, number, number] = [207, 90, 46]; // #CF5A2E
-const LOCKUP_DESKTOP_SVG_H = 82;
-const LOCKUP_DESKTOP_VIEWBOX_H = 625;
 const LOCKUP_DESKTOP_OPTICAL_Y = 0.465;
-const LOCKUP_MOBILE_SVG_H = 128;
-const LOCKUP_MOBILE_VIEWBOX_H = 1144;
-const LOCKUP_MOBILE_MARK_SCALE = 0.8;
-const LOCKUP_MOBILE_OPTICAL_Y = 0.43;
 
 function clamp01(v: number): number {
   return v <= 0 ? 0 : v >= 1 ? 1 : v;
@@ -143,6 +140,10 @@ interface BakedSprites {
   emberWake: HTMLCanvasElement;
   wakeW: number;
   wakeH: number;
+  /** Pre-baked column cylinder shaft & cap sprites */
+  colShaft: HTMLCanvasElement;
+  colCap: HTMLCanvasElement;
+  colCapH: number;
   dpr: number;
 }
 
@@ -671,6 +672,79 @@ function buildBakedSprites(dpr: number): BakedSprites {
     ctCtx.restore();
   }
 
+  // 8. Bake separated Column Shaft + Cap sprites for true cos(θ) / sin(θ) pitch collapse during crane boom
+  const colCapH = CAP_RY * 2 + colPadTop * 2;
+  const colCap = document.createElement('canvas');
+  colCap.width = Math.ceil(colW * safeDpr);
+  colCap.height = Math.ceil(colCapH * safeDpr);
+  const ccCtx = colCap.getContext('2d');
+  if (ccCtx) {
+    ccCtx.scale(safeDpr, safeDpr);
+    const cx = colW / 2;
+    const capCy = colCapH / 2;
+    const pat = ccCtx.createPattern(grainTile, 'repeat');
+    ccCtx.save();
+    ccCtx.beginPath();
+    ccCtx.ellipse(cx, capCy, CAP_RX, CAP_RY, 0, 0, Math.PI * 2);
+    ccCtx.clip();
+    const capGrad = ccCtx.createRadialGradient(
+      cx + CAP_RX * 0.42,
+      capCy + CAP_RY * 0.35,
+      10,
+      cx,
+      capCy,
+      CAP_RX * 1.25
+    );
+    capGrad.addColorStop(0.0, '#FF1E00');
+    capGrad.addColorStop(0.5, '#E90000');
+    capGrad.addColorStop(1.0, '#C60000');
+    ccCtx.fillStyle = capGrad;
+    ccCtx.fillRect(cx - CAP_RX, capCy - CAP_RY, CAP_RX * 2, CAP_RY * 2);
+    if (pat) {
+      ccCtx.globalCompositeOperation = 'soft-light';
+      ccCtx.globalAlpha = 0.14;
+      ccCtx.fillStyle = pat;
+      ccCtx.fillRect(cx - CAP_RX, capCy - CAP_RY, CAP_RX * 2, CAP_RY * 2);
+    }
+    ccCtx.restore();
+  }
+
+  const colShaft = document.createElement('canvas');
+  colShaft.width = Math.ceil(colW * safeDpr);
+  colShaft.height = Math.ceil(BODY_H * safeDpr);
+  const shCtx = colShaft.getContext('2d');
+  if (shCtx) {
+    shCtx.scale(safeDpr, safeDpr);
+    const cx = colW / 2;
+    const pat = shCtx.createPattern(grainTile, 'repeat');
+    const bodyGrad = shCtx.createLinearGradient(cx - CAP_RX, 0, cx + CAP_RX, 0);
+    bodyGrad.addColorStop(0.0, '#1D0000');
+    bodyGrad.addColorStop(0.24, '#360000');
+    bodyGrad.addColorStop(0.46, '#5A0000');
+    bodyGrad.addColorStop(0.66, '#8E0600');
+    bodyGrad.addColorStop(0.82, '#C81E04');
+    bodyGrad.addColorStop(0.94, '#DF3E1C');
+    bodyGrad.addColorStop(1.0, '#EA6442');
+    shCtx.fillStyle = bodyGrad;
+    shCtx.fillRect(cx - CAP_RX, 0, CAP_RX * 2, BODY_H);
+    const creaseGrad = shCtx.createLinearGradient(0, 0, 0, 220);
+    creaseGrad.addColorStop(0, 'rgba(18, 0, 0, 0.24)');
+    creaseGrad.addColorStop(0.25, 'rgba(18, 0, 0, 0.05)');
+    creaseGrad.addColorStop(1, 'rgba(18, 0, 0, 0)');
+    shCtx.fillStyle = creaseGrad;
+    shCtx.fillRect(cx - CAP_RX, 0, CAP_RX * 2, 220);
+    if (pat) {
+      shCtx.globalCompositeOperation = 'overlay';
+      shCtx.globalAlpha = 0.26;
+      shCtx.fillStyle = pat;
+      shCtx.fillRect(cx - CAP_RX, 0, CAP_RX * 2, BODY_H);
+      shCtx.globalCompositeOperation = 'soft-light';
+      shCtx.globalAlpha = 0.32;
+      shCtx.fillStyle = pat;
+      shCtx.fillRect(cx - CAP_RX * 0.1, 0, CAP_RX * 1.1, BODY_H);
+    }
+  }
+
   cachedSprites = {
     ballLit,
     ballGrain,
@@ -698,6 +772,9 @@ function buildBakedSprites(dpr: number): BakedSprites {
     emberWake,
     wakeW,
     wakeH,
+    colShaft,
+    colCap,
+    colCapH,
     dpr: safeDpr,
   };
   return cachedSprites;
@@ -734,8 +811,8 @@ type MotionPhase =
   | 'outro_tip'
   | 'outro_fall'
   | 'outro_settle'
-  | 'outro_poise'
-  | 'outro_morph'
+  | 'outro_flatten'
+  | 'outro_hero_hold'
   | 'outro_done';
 
 interface ViewportMetrics {
@@ -803,29 +880,37 @@ interface PhysicsState {
   // Track last rendered time for fixed-step accumulation
   lastMs: number;
   accumSec: number;
-  // Continuous launch outro state (zero cut from Step 11 ball/column)
+  // Continuous launch outro state (Option B — "Thermal Cushion Arrest": real gravity + crane chase camera)
   outroElapsed: number;
-  outroGroundY: number;
-  outroTouchdownX: number;
-  outroRestX: number;
+  outroFallSec: number;
   outroColX: number;
   outroColY: number;
   outroTipX: number;
   outroLipX: number;
   outroFreefallVx: number;
-  outroGroundLeftWorldX: number; // starts right past Step 11 column (remaining content space)
-  outroGroundExpand: number; // 0 = right content-zone slab, 1 = full-screen edge-to-edge ground
-  outroGroundAlpha: number;
-  outroGroundRisePx: number; // subtle bottom-bezel entrance mirroring opening launch terrace
-  outroGroundDropPx: number;
-  outroCenterBlend: number; // 0 = left 36vw anchor, 1 = dead viewport center w*0.5
-  outroMorphT: number; // 0 = 3D lit ceramic sphere, 1 = exact flat #CF5A2E rounded diamond
-  outroPoiseSec: number;
+  outroCushionMix: number;     // 0..1 immersion depth in the warm returning thermal cushion
+  outroBrakeNorm: number;      // 0..1 peak viscous braking intensity (drives micro-compression & updraft halo)
+  outroCenterBlend: number;    // 0..1 smooth crane anchor sweep (left column stage -> exact 50vw, 46.5vh)
+  outroColExitT: number;       // 0..1 graceful receding exit of Column 11 as sphere breaks into fall
+  outroSettleT: number;        // 0..1 quiet suspended hold before flattening
+  outroFlattenT: number;       // 0..1 directional gallery-exposure flattening into flat #CF5A2E diamond
+  outroSquashY: number;        // subtle vertical velocity stretch / cushion arrest compression (1.0 = sphere)
+  outroHeroHoldSec: number;
   outroDoneSec: number;
   outroNotified: boolean;
-  outroMorphStartX: number;
-  outroMorphStartY: number;
-  outroMorphStartR: number;
+  // Snapshot for fixed-timestep render interpolation (buttery 60/90/120/144Hz motion)
+  prevBx: number;
+  prevBy: number;
+  prevTheta: number;
+  prevCamX: number;
+  prevCamY: number;
+  prevZoom: number;
+  prevCushionMix: number;
+  prevBrakeNorm: number;
+  prevCenterBlend: number;
+  prevColExitT: number;
+  prevFlattenT: number;
+  prevSquashY: number;
   // Direct columns visible during transition
   visibleSteps: Set<number>;
 }
@@ -921,27 +1006,34 @@ export const OnboardingColumnStage: React.FC<OnboardingColumnStageProps> = ({
     lastMs: 0,
     accumSec: 0,
     outroElapsed: 0,
-    outroGroundY: initialPos.y + OUTRO_DROP_Y,
-    outroTouchdownX: initialPos.x + OUTRO_TOUCHDOWN_OFFSET_X,
-    outroRestX: initialPos.x + OUTRO_TOUCHDOWN_OFFSET_X + (compact ? OUTRO_ROLL_TRAVEL_COMPACT : OUTRO_ROLL_TRAVEL_DESKTOP),
+    outroFallSec: 0,
     outroColX: initialPos.x,
     outroColY: initialPos.y,
     outroTipX: initialPos.x + CAP_RX * 0.96,
     outroLipX: initialPos.x + CAP_RX * 0.72,
-    outroFreefallVx: 480,
-    outroGroundLeftWorldX: initialPos.x + CAP_RX + 92,
-    outroGroundExpand: 0,
-    outroGroundAlpha: 0,
-    outroGroundRisePx: 0,
-    outroGroundDropPx: 0,
+    outroFreefallVx: 445,
+    outroCushionMix: 0,
+    outroBrakeNorm: 0,
     outroCenterBlend: 0,
-    outroMorphT: 0,
-    outroPoiseSec: 0,
+    outroColExitT: 0,
+    outroSettleT: 0,
+    outroFlattenT: 0,
+    outroSquashY: 1,
+    outroHeroHoldSec: 0,
     outroDoneSec: 0,
     outroNotified: false,
-    outroMorphStartX: 0,
-    outroMorphStartY: 0,
-    outroMorphStartR: 0,
+    prevBx: isAuthStage ? initialPos.x - 480 : initialPos.x,
+    prevBy: isAuthStage ? initialPos.y - (compact ? 128 : 188) : initialPos.y,
+    prevTheta: 0,
+    prevCamX: isAuthStage ? initialPos.x - initCamOffsetX : initialPos.x,
+    prevCamY: isAuthStage ? initialPos.y - initCamOffsetY : initialPos.y,
+    prevZoom: isAuthStage ? 0.86 : isFinalStep || stepIndex >= maxStep ? 0.88 : 1.0,
+    prevCushionMix: 0,
+    prevBrakeNorm: 0,
+    prevCenterBlend: 0,
+    prevColExitT: 0,
+    prevFlattenT: 0,
+    prevSquashY: 1,
     visibleSteps: isAuthStage ? new Set() : new Set([stepIndex]),
   });
 
@@ -990,7 +1082,32 @@ export const OnboardingColumnStage: React.FC<OnboardingColumnStageProps> = ({
       ctx.save();
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-      // 1. Clear transparent when layered over ThermalGradientCanvas, or fill solid #FAF9F7
+      // Compute fixed-timestep render interpolation alpha for silky-smooth 60/90/120/144Hz motion
+      const alpha = clamp01(p.accumSec / FIXED_DT);
+      const rBx = lerp(p.prevBx, p.bx, alpha);
+      const rBy = lerp(p.prevBy, p.by, alpha);
+      const rTheta = lerp(p.prevTheta, p.theta, alpha);
+      const rCamX = lerp(p.prevCamX, p.camX, alpha);
+      const rCamY = lerp(p.prevCamY, p.camY, alpha);
+      const rZoom = lerp(p.prevZoom, p.zoom, alpha);
+      const rCushionMix = lerp(p.prevCushionMix, p.outroCushionMix, alpha);
+      const rBrakeNorm = lerp(p.prevBrakeNorm, p.outroBrakeNorm, alpha);
+      const rCenterBlend = lerp(p.prevCenterBlend, p.outroCenterBlend, alpha);
+      const rColExitT = lerp(p.prevColExitT, p.outroColExitT, alpha);
+      const rFlattenT = lerp(p.prevFlattenT, p.outroFlattenT, alpha);
+      const rSquashY = lerp(p.prevSquashY, p.outroSquashY, alpha);
+
+      const isOutroPhase =
+        p.phase === 'outro_roll' ||
+        p.phase === 'outro_tip' ||
+        p.phase === 'outro_fall' ||
+        p.phase === 'outro_settle' ||
+        p.phase === 'outro_flatten' ||
+        p.phase === 'outro_hero_hold' ||
+        p.phase === 'outro_done';
+
+      // 1. Keep canvas strictly transparent when layered over ThermalGradientCanvas so the returning
+      //    Login gradient stays completely uninterrupted beneath the falling sphere and diamond!
       if (transparentBackdrop) {
         ctx.clearRect(0, 0, w, h);
       } else {
@@ -998,28 +1115,20 @@ export const OnboardingColumnStage: React.FC<OnboardingColumnStageProps> = ({
         ctx.fillRect(0, 0, w, h);
       }
 
-      // When rendered fullscreen behind the right panel, anchor cleanly inside the left 36vw focal zone;
-      // during launch outro, glide smoothly from left anchor to exact viewport center w * 0.50
+      // Unified camera frame: anchored inside left 36vw during Steps 0..11,
+      // sweeping smoothly via crane anchor blend to dead desktop optical center (50vw, 46.5vh) during outro_fall!
       const stageW = fullscreen ? Math.min(500, Math.max(340, w * 0.36)) : w;
       const baseScale = compact
         ? Math.min((w * 0.42) / (CAP_RX * 2), (h * 0.62) / 360)
         : Math.min((stageW * 0.69) / (CAP_RX * 2), (h * 0.50) / 380);
-      const finalScale = baseScale * p.zoom;
-
-      const isOutroPhase =
-        p.phase === 'outro_roll' ||
-        p.phase === 'outro_tip' ||
-        p.phase === 'outro_fall' ||
-        p.phase === 'outro_settle' ||
-        p.phase === 'outro_poise' ||
-        p.phase === 'outro_morph' ||
-        p.phase === 'outro_done';
+      const finalScale = baseScale * rZoom;
 
       const baseAnchorX = fullscreen ? stageW * 0.50 : w * 0.50;
-      const anchorScreenX = isOutroPhase
-        ? lerp(baseAnchorX, w * 0.50, p.outroCenterBlend)
-        : baseAnchorX;
-      const anchorScreenY = compact ? h * 0.72 : h * 0.60;
+      const baseAnchorY = compact ? h * 0.72 : h * 0.60;
+      const targetOpticalY = compact ? h * 0.50 : h * LOCKUP_DESKTOP_OPTICAL_Y;
+      const anchorScreenX = isOutroPhase ? lerp(baseAnchorX, w * 0.50, rCenterBlend) : baseAnchorX;
+      const anchorScreenY = isOutroPhase ? lerp(baseAnchorY, targetOpticalY, rCenterBlend) : baseAnchorY;
+      const heroRTargetPx = compact ? HERO_SPHERE_R_MOBILE : HERO_SPHERE_R_DESKTOP;
 
       viewportRef.current.w = w;
       viewportRef.current.h = h;
@@ -1038,7 +1147,6 @@ export const OnboardingColumnStage: React.FC<OnboardingColumnStageProps> = ({
       }
 
       // 1b. Single tight pre-baked fiery orange thermal crest anchored to the physical left edge
-      // Zero per-frame gradient allocations, zero blur filters, half the previous fill-rate
       if (!transparentBackdrop && p.authGlowAlpha > 0.008) {
         const energy = Math.max(0, Math.min(1, p.plumeEnergy));
         const glowAlpha = Math.max(0, Math.min(1, p.authGlowAlpha));
@@ -1059,11 +1167,11 @@ export const OnboardingColumnStage: React.FC<OnboardingColumnStageProps> = ({
         ctx.restore();
       }
 
-      // Subtle warm bounce glow via tight pre-baked sprite (relaxes away calmly during morph)
-      const outroGlowFade = isOutroPhase ? 1 - smoothstep(p.outroMorphT / 0.55) : 1;
+      // Subtle warm bounce glow behind sphere (relaxes gently away as the returning gradient embraces center)
+      const outroGlowFade = isOutroPhase ? 1 - smoothstep(clamp01(rCushionMix * 0.92 + rFlattenT * 0.5)) : 1;
       if (p.ballAlpha > 0.02 && outroGlowFade > 0.02) {
-        const sphereScreenX = anchorScreenX + (p.bx - p.camX) * finalScale;
-        const sphereScreenY = anchorScreenY + (p.by - p.camY) * finalScale - BALL_R * 0.85 * finalScale;
+        const sphereScreenX = anchorScreenX + (rBx - rCamX) * finalScale;
+        const sphereScreenY = anchorScreenY + (rBy - rCamY) * finalScale - BALL_R * 0.85 * finalScale;
         const glowDraw = Math.min(stageW * 0.92, h * (isLaunchingRef.current ? 0.88 : 0.74));
         const boost = isFinalStep || p.toStep >= maxStep ? 0.85 : 0.58;
         ctx.save();
@@ -1165,420 +1273,47 @@ export const OnboardingColumnStage: React.FC<OnboardingColumnStageProps> = ({
         }
       }
 
-      // 1d. Sculpted Mountain-Edge Basalt Massif (fixed in world space facing the Step 11 column):
-      // Crisp, faceted volcanic cliff silhouette opposite the column across an open chasm.
-      // As the ball rolls far rightward, the camera tracks across the plateau so the massif fills
-      // the full viewport naturally and the column is genuinely left behind off-screen left.
-      if (isOutroPhase && p.outroGroundAlpha > 0.008) {
-        const contactLineY =
-          anchorScreenY +
-          (p.outroGroundY - p.camY) * finalScale +
-          10 * finalScale +
-          p.outroGroundRisePx +
-          p.outroGroundDropPx;
+      // ------------------------------------------------------------------
+      // 1d. OPTION B — THERMAL CUSHION ARREST:
+      // Graceful departure exit — keep Column 11 anchored to its departure plane (so the crane sweep to
+      // center never drags it back into frame), gently receding up-and-left and dissolving well before settle!
+      // ------------------------------------------------------------------
+      const handoffFade =
+        p.phase === 'outro_done'
+          ? 1 - clamp01(p.outroDoneSec / OUTRO_HANDOFF_FADE_SEC)
+          : 1;
+      const isPostFallOutro =
+        p.phase === 'outro_settle' ||
+        p.phase === 'outro_flatten' ||
+        p.phase === 'outro_hero_hold' ||
+        p.phase === 'outro_done';
+      const colOutroFade = isOutroPhase
+        ? isPostFallOutro
+          ? 0
+          : 1 - smoothstep(clamp01((rColExitT - 0.14) / 0.86))
+        : 1;
+      const colRecedeEase = rColExitT * rColExitT;
+      const colRecedeX = isOutroPhase ? -colRecedeEase * (compact ? 110 : 210) : 0;
+      const colRecedeY = isOutroPhase ? -colRecedeEase * (compact ? 65 : 135) : 0;
+      const colScale = isOutroPhase ? finalScale * (1 - rColExitT * 0.085) : finalScale;
+      const colAnchorX = isOutroPhase ? baseAnchorX : anchorScreenX;
+      const colAnchorY = isOutroPhase ? baseAnchorY : anchorScreenY;
 
-        // Cliff brow anchor fixed in world coordinates (no sliding/expanding cheat)
-        const cliffX = anchorScreenX + (p.outroGroundLeftWorldX - p.camX) * finalScale;
-        const plateauBackPx = 58 * finalScale;
-        const plateauBackY = contactLineY - plateauBackPx;
-        const bodyRightX = w + 80;
-        const bottomY = h + 160;
-        const groundAlpha = clamp01(p.outroGroundAlpha);
-        const ballScreenX = anchorScreenX + (p.bx - p.camX) * finalScale;
-
-        // Helper mapping local geological coordinates (in world units relative to cliff brow)
-        const mx = (dx: number) => cliffX + dx * finalScale;
-        const my = (dy: number) => contactLineY + dy * finalScale;
-
-        // Outer left cliff profile facing the column (steep sculpted buttress plunging deep downward-left)
-        const cliffProfile: ReadonlyArray<readonly [number, number]> = [
-          [-24, 0],
-          [-48, 76],
-          [-38, 134],
-          [-86, 252],
-          [-74, 318],
-          [-146, 468],
-          [-132, 540],
-          [-224, 725],
-          [-296, 940],
-          [-378, 1260],
-        ];
-
-        // Primary geological ridge spine dividing dark column-facing shear plane from sunlit right bevel
-        const ridgeSpine: ReadonlyArray<readonly [number, number]> = [
-          [-4, 0],
-          [16, 126],
-          [6, 198],
-          [78, 336],
-          [64, 428],
-          [148, 610],
-          [128, 735],
-          [242, 990],
-          [295, 1260],
-        ];
-
-        // Front lip of the top plateau (subtle faceted basalt brow — avoids ruler-straight ribbon seam)
-        const plateauFrontPts: ReadonlyArray<readonly [number, number]> = [
-          [-24, 0],
-          [12, 28],
-          [74, 34],
-          [168, 28],
-          [290, 38],
-          [440, 30],
-          [620, 40],
-          [840, 32],
-          [1100, 38],
-          [1400, 32],
-          [1750, 36],
-          [2200, 34],
-        ];
-
-        const tracePlateauPath = (offsetY = 0) => {
-          ctx.beginPath();
-          // Back ridge crest sweeping diagonally into the cliff brow peak
-          ctx.moveTo(mx(16), plateauBackY + offsetY);
-          ctx.lineTo(mx(-4), plateauBackY + 12 * finalScale + offsetY);
-          ctx.lineTo(mx(-18), my(-24) + offsetY);
-          ctx.lineTo(mx(-24), my(0) + offsetY);
-          // Faceted front mesa lip
-          for (let i = 1; i < plateauFrontPts.length; i++) {
-            const [dx, dy] = plateauFrontPts[i];
-            const px = mx(dx);
-            ctx.lineTo(px, my(dy) + offsetY);
-            if (px > bodyRightX) break;
-          }
-          ctx.lineTo(bodyRightX, my(34) + offsetY);
-          ctx.lineTo(bodyRightX, plateauBackY + offsetY);
-          ctx.closePath();
-        };
-
-        const traceMassifPath = () => {
-          ctx.beginPath();
-          ctx.moveTo(mx(16), plateauBackY);
-          ctx.lineTo(mx(-4), plateauBackY + 12 * finalScale);
-          ctx.lineTo(mx(-18), my(-24));
-          for (let i = 0; i < cliffProfile.length; i++) {
-            ctx.lineTo(mx(cliffProfile[i][0]), my(cliffProfile[i][1]));
-          }
-          ctx.lineTo(mx(-420), bottomY);
-          ctx.lineTo(bodyRightX, bottomY);
-          ctx.lineTo(bodyRightX, plateauBackY);
-          ctx.closePath();
-        };
-
-        const cliffVisibleRight = mx(-380) < w + 80;
-        const cliffVisibleLeft = mx(0) > -420;
-        const cliffInView = cliffVisibleLeft && cliffVisibleRight;
-
-        if (plateauBackY < h + 60 && cliffVisibleRight) {
-          const grainPat = ctx.createPattern(getGrainTile(), 'repeat');
-          const worldGrainOffsetX = -(p.camX * finalScale) % 256;
-          const massLeft = Math.max(-420, mx(-380));
-          const massW = Math.max(0, bodyRightX - massLeft);
-
-          ctx.save();
-          ctx.globalAlpha = groundAlpha;
-
-          // 1) Monumental Mountain Massif Body
-          ctx.save();
-          traceMassifPath();
-          ctx.clip();
-
-          // Base volcanic-to-sunlit-coral rock fill matched to sprites.column 7-stop palette
-          const wallGrad = ctx.createLinearGradient(0, contactLineY, w, contactLineY);
-          wallGrad.addColorStop(0.0, '#180000');
-          wallGrad.addColorStop(0.24, '#320000');
-          wallGrad.addColorStop(0.46, '#5A0000');
-          wallGrad.addColorStop(0.68, '#920800');
-          wallGrad.addColorStop(0.84, '#CC2206');
-          wallGrad.addColorStop(0.95, '#E1421E');
-          wallGrad.addColorStop(1.0, '#EA6442');
-          ctx.fillStyle = wallGrad;
-          ctx.fillRect(massLeft, plateauBackY, massW, bottomY - plateauBackY);
-
-          // Sculpted geological facets along the column-facing mountain edge
-          if (cliffInView) {
-            // A) Deep obsidian-burgundy column-facing shear plane (left of main ridge spine)
-            ctx.beginPath();
-            ctx.moveTo(mx(-18), my(-24));
-            for (let i = 0; i < cliffProfile.length; i++) {
-              ctx.lineTo(mx(cliffProfile[i][0]), my(cliffProfile[i][1]));
-            }
-            ctx.lineTo(mx(ridgeSpine[ridgeSpine.length - 1][0]), my(ridgeSpine[ridgeSpine.length - 1][1]));
-            for (let i = ridgeSpine.length - 2; i >= 0; i--) {
-              ctx.lineTo(mx(ridgeSpine[i][0]), my(ridgeSpine[i][1]));
-            }
-            ctx.closePath();
-            const shearGrad = ctx.createLinearGradient(mx(-260), my(220), mx(180), my(360));
-            shearGrad.addColorStop(0.0, 'rgba(18, 0, 0, 0.88)');
-            shearGrad.addColorStop(0.55, 'rgba(28, 0, 0, 0.72)');
-            shearGrad.addColorStop(1.0, 'rgba(42, 0, 0, 0.50)');
-            ctx.fillStyle = shearGrad;
-            ctx.fill();
-
-            // B) Secondary recessed shadow cleft tucked under upper overhang notch (-48, 76) -> (78, 336)
-            ctx.beginPath();
-            ctx.moveTo(mx(-48), my(76));
-            ctx.lineTo(mx(-38), my(134));
-            ctx.lineTo(mx(-86), my(252));
-            ctx.lineTo(mx(6), my(198));
-            ctx.lineTo(mx(16), my(126));
-            ctx.closePath();
-            ctx.fillStyle = 'rgba(12, 0, 0, 0.42)';
-            ctx.fill();
-
-            // C) Sunlit angular counter-ridge plane (right of ridge spine catching front-right studio lamp)
-            ctx.beginPath();
-            for (let i = 0; i < ridgeSpine.length; i++) {
-              const [dx, dy] = ridgeSpine[i];
-              if (i === 0) ctx.moveTo(mx(dx), my(dy));
-              else ctx.lineTo(mx(dx), my(dy));
-            }
-            ctx.lineTo(mx(540), my(1260));
-            ctx.lineTo(mx(420), my(780));
-            ctx.lineTo(mx(296), my(430));
-            ctx.lineTo(mx(168), my(220));
-            ctx.lineTo(mx(74), my(34));
-            ctx.closePath();
-            const bevelGrad = ctx.createLinearGradient(mx(0), my(180), mx(420), my(520));
-            bevelGrad.addColorStop(0.0, 'rgba(218, 44, 14, 0.34)');
-            bevelGrad.addColorStop(0.35, 'rgba(182, 24, 6, 0.22)');
-            bevelGrad.addColorStop(1.0, 'rgba(120, 8, 0, 0)');
-            ctx.fillStyle = bevelGrad;
-            ctx.fill();
-
-            // D) Stepped diagonal basalt rock shelf sweeping across mid-cliff
-            ctx.beginPath();
-            ctx.moveTo(mx(-146), my(468));
-            ctx.lineTo(mx(-74), my(318));
-            ctx.lineTo(mx(78), my(336));
-            ctx.lineTo(mx(198), my(396));
-            ctx.lineTo(mx(148), my(610));
-            ctx.lineTo(mx(-132), my(540));
-            ctx.closePath();
-            const shelfGrad = ctx.createLinearGradient(mx(-120), my(360), mx(180), my(540));
-            shelfGrad.addColorStop(0.0, 'rgba(16, 0, 0, 0.38)');
-            shelfGrad.addColorStop(0.6, 'rgba(42, 0, 0, 0.14)');
-            shelfGrad.addColorStop(1.0, 'rgba(180, 28, 8, 0.08)');
-            ctx.fillStyle = shelfGrad;
-            ctx.fill();
-
-            // Crisp razor-thin sunlit spine catchlight splitting left shear plane & right bevel
-            ctx.save();
-            ctx.strokeStyle = 'rgba(255, 134, 86, 0.26)';
-            ctx.lineWidth = Math.max(1, 1.8 * finalScale);
-            ctx.lineJoin = 'bevel';
-            ctx.beginPath();
-            for (let i = 0; i < ridgeSpine.length; i++) {
-              const [dx, dy] = ridgeSpine[i];
-              if (i === 0) ctx.moveTo(mx(dx), my(dy));
-              else ctx.lineTo(mx(dx), my(dy));
-            }
-            ctx.stroke();
-            ctx.restore();
-
-            // Whisper-thin rim light kissing the outer column-facing cliff profile
-            ctx.save();
-            ctx.strokeStyle = 'rgba(255, 108, 66, 0.20)';
-            ctx.lineWidth = Math.max(1, 1.6 * finalScale);
-            ctx.beginPath();
-            ctx.moveTo(mx(-18), my(-24));
-            for (let i = 0; i < cliffProfile.length; i++) {
-              ctx.lineTo(mx(cliffProfile[i][0]), my(cliffProfile[i][1]));
-            }
-            ctx.stroke();
-            ctx.restore();
-          }
-
-          // Layered faceted overhang crease immediately beneath the mesa brow (zero stroke artifacts)
-          const creaseLayers: ReadonlyArray<readonly [number, number]> = [
-            [8, 0.062],
-            [20, 0.052],
-            [36, 0.044],
-            [56, 0.036],
-            [84, 0.028],
-            [122, 0.018],
-            [172, 0.010],
-          ];
-          for (let i = 0; i < creaseLayers.length; i++) {
-            const [dy, a] = creaseLayers[i];
-            tracePlateauPath(dy * finalScale);
-            ctx.fillStyle = `rgba(14, 0, 0, ${a})`;
-            ctx.fill();
-          }
-
-          // Subtle vertical gallery weight darkening toward bottom bezel
-          const depthGrad = ctx.createLinearGradient(0, my(36), 0, h);
-          depthGrad.addColorStop(0.0, 'rgba(14, 0, 0, 0)');
-          depthGrad.addColorStop(0.66, 'rgba(14, 0, 0, 0.08)');
-          depthGrad.addColorStop(1.0, 'rgba(12, 0, 0, 0.24)');
-          ctx.fillStyle = depthGrad;
-          ctx.fillRect(massLeft, my(36), massW, Math.max(0, h - my(36) + 120));
-
-          // Two-pass world-locked stipple grain (identical stone texture to sprites.column)
-          if (grainPat) {
-            ctx.save();
-            ctx.translate(worldGrainOffsetX, 0);
-            ctx.globalCompositeOperation = 'overlay';
-            ctx.globalAlpha = groundAlpha * 0.28;
-            ctx.fillStyle = grainPat;
-            ctx.fillRect(
-              massLeft - worldGrainOffsetX - 256,
-              plateauBackY,
-              massW + 512,
-              bottomY - plateauBackY
-            );
-
-            ctx.globalCompositeOperation = 'soft-light';
-            ctx.globalAlpha = groundAlpha * 0.30;
-            const sunlitX = Math.max(massLeft, w * 0.38);
-            ctx.fillRect(
-              sunlitX - worldGrainOffsetX - 256,
-              plateauBackY,
-              bodyRightX - sunlitX + 512,
-              bottomY - plateauBackY
-            );
-            ctx.restore();
-          }
-          ctx.restore();
-
-          // 2) Sculpted Vivid Vermilion Top Mesa Plateau
-          ctx.save();
-          tracePlateauPath();
-          ctx.clip();
-
-          const plateauKeyX = Math.max(w * 0.64, ballScreenX + w * 0.16);
-          const plateauKeyY = contactLineY + 26 * finalScale;
-          const plateauKeyR = Math.max(w * 1.15, 760 * finalScale);
-          const capGrad = ctx.createRadialGradient(
-            plateauKeyX,
-            plateauKeyY,
-            18 * finalScale,
-            plateauKeyX * 0.65 + w * 0.2,
-            contactLineY,
-            plateauKeyR
-          );
-          capGrad.addColorStop(0.0, '#FF3212');
-          capGrad.addColorStop(0.28, '#FF1B00');
-          capGrad.addColorStop(0.66, '#E80000');
-          capGrad.addColorStop(1.0, '#B90000');
-          ctx.fillStyle = capGrad;
-          ctx.fillRect(massLeft, plateauBackY, massW, plateauBackPx + 50 * finalScale);
-
-          // Crisp darkened rock chamfer along the exposed cliff brow facing the column
-          if (cliffInView) {
-            const browGrad = ctx.createLinearGradient(mx(-26), contactLineY, mx(110), contactLineY);
-            browGrad.addColorStop(0.0, 'rgba(116, 0, 0, 0.34)');
-            browGrad.addColorStop(0.5, 'rgba(148, 0, 0, 0.10)');
-            browGrad.addColorStop(1.0, 'rgba(148, 0, 0, 0)');
-            ctx.fillStyle = browGrad;
-            ctx.fillRect(mx(-32), plateauBackY, 150 * finalScale, plateauBackPx + 50 * finalScale);
-
-            // Delicate sunlit edge bevel catching the key lamp along the top cliff ridge
-            ctx.strokeStyle = 'rgba(255, 198, 174, 0.32)';
-            ctx.lineWidth = Math.max(1, 2.0 * finalScale);
-            ctx.beginPath();
-            ctx.moveTo(mx(16), plateauBackY + 1);
-            ctx.lineTo(mx(-4), plateauBackY + 12 * finalScale);
-            ctx.lineTo(mx(-18), my(-24));
-            ctx.lineTo(mx(-24), my(0));
-            ctx.stroke();
-          }
-
-          if (grainPat) {
-            ctx.save();
-            ctx.translate(worldGrainOffsetX, 0);
-            ctx.globalCompositeOperation = 'soft-light';
-            ctx.globalAlpha = groundAlpha * 0.15;
-            ctx.fillStyle = grainPat;
-            ctx.fillRect(
-              massLeft - worldGrainOffsetX - 256,
-              plateauBackY,
-              massW + 512,
-              plateauBackPx + 50 * finalScale
-            );
-            ctx.restore();
-          }
-          ctx.restore();
-
-          // 3) Cast shadow & pinpoint contact AO kiss strictly clipped to the top plateau polygon
-          const shadowFade = 1 - smoothstep(p.outroMorphT / 0.48);
-          const heightAboveDeck = p.outroGroundY - p.by;
-          if (shadowFade > 0.01 && heightAboveDeck >= -36) {
-            const hf = Math.max(0, heightAboveDeck);
-            const altNorm = hf / 265;
-            const rayCos = -0.87;
-            const raySin = 0.49;
-            const rayAngle = Math.atan2(raySin, rayCos);
-            const projX = ballScreenX + hf * rayCos * 0.44 * finalScale;
-            const projY = contactLineY + 8 * finalScale + Math.max(0, hf * raySin * 0.32 * finalScale);
-            const castAlpha = (0.90 / (1 + altNorm * 1.65)) * shadowFade;
-
-            ctx.save();
-            tracePlateauPath();
-            ctx.clip();
-
-            if (castAlpha > 0.015) {
-              const csScaleX = finalScale * (1 + altNorm * 0.30);
-              const csScaleY = finalScale * (1 + altNorm * 0.42);
-              ctx.save();
-              ctx.translate(projX, projY);
-              ctx.rotate(rayAngle);
-              ctx.globalAlpha = clamp01(groundAlpha * castAlpha);
-              ctx.drawImage(
-                sprites.castShadow,
-                -56 * csScaleX,
-                -(sprites.castShadowH * 0.5) * csScaleY,
-                sprites.castShadowW * csScaleX,
-                sprites.castShadowH * csScaleY
-              );
-              ctx.restore();
-            }
-
-            // Extra tight dark occlusion crease & crisp pinpoint kiss when rolling directly on plateau
-            const contactProximity = Math.exp(-hf / 22);
-            const contactAlpha = contactProximity * shadowFade;
-            if (contactAlpha > 0.02) {
-              const ctDrawW = sprites.contactShadowW * finalScale * 1.06;
-              const ctDrawH = sprites.contactShadowH * finalScale * 1.06;
-              ctx.save();
-              ctx.globalAlpha = clamp01(groundAlpha * contactAlpha);
-              ctx.drawImage(
-                sprites.contactShadow,
-                ballScreenX - ctDrawW * 0.5,
-                contactLineY + 9.5 * finalScale - ctDrawH * 0.5,
-                ctDrawW,
-                ctDrawH
-              );
-              ctx.restore();
-            }
-            ctx.restore();
-          }
-
-          ctx.restore();
-        }
-      }
-
-      // 2. Render only active + adjacent transition columns (hidden lower column stays unseen at rest)
+      // 2. Render active physical columns (world-space camera motion + graceful recede carries Step 11 cleanly off top-left)
       const sortedVisible = Array.from(p.visibleSteps).sort((a, b) => a - b);
-
       for (const sIdx of sortedVisible) {
+        if (isOutroPhase && colOutroFade <= 0.01) continue;
         const colPos = columnWorldCenter(sIdx);
-        const sx = anchorScreenX + (colPos.x - p.camX) * finalScale;
-        const sy = anchorScreenY + (colPos.y - p.camY) * finalScale;
+        const sx = colAnchorX + (colPos.x - rCamX) * finalScale + colRecedeX;
+        const sy = colAnchorY + (colPos.y - rCamY) * finalScale + colRecedeY;
+        if (isOutroPhase && sx + sprites.colW * 0.5 * colScale < -40) continue;
 
-        // During outro, keep the column 100% solid so the camera tracking rightward genuinely
-        // leaves it behind off the left edge of the viewport (zero artificial vanishing).
-        const colRightScreenX = sx + sprites.colW * 0.5 * finalScale;
-        if (isOutroPhase && colRightScreenX < -48) continue;
-
-        // Soft atmospheric perspective fade into #FAF9F7 / #FFFFFF only during normal steps
         const distNorm = Math.hypot(
-          (colPos.x - p.camX) / COL_SPACING_X,
-          (colPos.y - p.camY) / Math.max(200, COL_STEP_DROP_Y * 1.35)
+          (colPos.x - rCamX) / COL_SPACING_X,
+          (colPos.y - rCamY) / Math.max(200, COL_STEP_DROP_Y * 1.35)
         );
         const colAlpha = isOutroPhase
-          ? 1
+          ? colOutroFade
           : Math.max(0, Math.min(1, 1 - Math.max(0, distNorm - 0.20) * 0.88));
         if (colAlpha <= 0.01) continue;
 
@@ -1586,28 +1321,23 @@ export const OnboardingColumnStage: React.FC<OnboardingColumnStageProps> = ({
         ctx.globalAlpha = colAlpha;
         ctx.drawImage(
           sprites.column,
-          sx - sprites.colW * 0.5 * finalScale,
-          sy - (sprites.colPadTop + CAP_RY) * finalScale,
-          sprites.colW * finalScale,
-          sprites.colH * finalScale
+          sx - sprites.colW * 0.5 * colScale,
+          sy - (sprites.colPadTop + CAP_RY) * colScale,
+          sprites.colW * colScale,
+          sprites.colH * colScale
         );
 
-        // Physically derived directional cast shadow from the fixed front-right studio lamp
-        const dxToBall = p.bx - colPos.x;
-        const heightAboveCap = colPos.y - p.by;
+        // Directional cast shadow clipped to the column cap
+        const dxToBall = rBx - colPos.x;
+        const heightAboveCap = colPos.y - rBy;
         if (Math.abs(dxToBall) < CAP_RX * 1.48 && heightAboveCap >= -42) {
-          // Ray vector pointing from studio key lamp toward back-left / slightly downward on cap
           const rayCos = -0.87;
           const raySin = 0.49;
           const rayAngle = Math.atan2(raySin, rayCos);
-          const h = Math.max(0, heightAboveCap);
-          const altNorm = h / 260;
-
-          // Raised ball casts shadow further down-left along the incoming light ray
-          const projX = dxToBall + h * rayCos * 0.44;
-          const projY = h * raySin * 0.38;
-
-          // Proximity smoothly dims shadow as sphere moves away from the cap edge
+          const hAbove = Math.max(0, heightAboveCap);
+          const altNorm = hAbove / 260;
+          const projX = dxToBall + hAbove * rayCos * 0.44;
+          const projY = hAbove * raySin * 0.38;
           const lateralDist = Math.abs(projX) / (CAP_RX * 1.32);
           const proximity = Math.max(0, 1 - Math.max(0, lateralDist - 0.18) * 1.12);
           const baseAlpha = (0.90 / (1 + altNorm * 1.75)) * proximity * colAlpha * p.ballAlpha;
@@ -1615,17 +1345,14 @@ export const OnboardingColumnStage: React.FC<OnboardingColumnStageProps> = ({
           if (baseAlpha > 0.015) {
             ctx.save();
             ctx.beginPath();
-            ctx.ellipse(sx, sy, CAP_RX * finalScale, CAP_RY * finalScale, 0, 0, Math.PI * 2);
+            ctx.ellipse(sx, sy, CAP_RX * colScale, CAP_RY * colScale, 0, 0, Math.PI * 2);
             ctx.clip();
 
-            // Exact sphere tangent anchor matched to contactScreenY (+10) with slight curvature tuck
-            const anchorX = sx + projX * finalScale;
-            const anchorY = sy + (8 + projY) * finalScale;
-
-            // 1. Pre-baked directional softbox shadow along studio light ray (1 blit instead of 8 gradients!)
+            const anchorX = sx + projX * colScale;
+            const anchorY = sy + (8 + projY) * colScale;
             const spread = 1 + altNorm * 0.42;
-            const csScaleX = finalScale * (1 + altNorm * 0.28);
-            const csScaleY = finalScale * spread;
+            const csScaleX = colScale * (1 + altNorm * 0.28);
+            const csScaleY = colScale * spread;
             ctx.save();
             ctx.translate(anchorX, anchorY);
             ctx.rotate(rayAngle);
@@ -1639,34 +1366,31 @@ export const OnboardingColumnStage: React.FC<OnboardingColumnStageProps> = ({
             );
             ctx.restore();
 
-            // 2. Pre-baked tight contact AO + pinpoint kiss (1 blit instead of 2 gradients!)
-            const contactFade = Math.exp(-h / 20);
+            const contactFade = Math.exp(-hAbove / 20);
             const contactAlpha = contactFade * proximity * colAlpha;
             if (contactAlpha > 0.02) {
-              const ctDrawW = sprites.contactShadowW * finalScale;
-              const ctDrawH = sprites.contactShadowH * finalScale;
+              const ctDrawW = sprites.contactShadowW * colScale;
+              const ctDrawH = sprites.contactShadowH * colScale;
               ctx.save();
               ctx.globalAlpha = Math.min(1, contactAlpha);
               ctx.drawImage(
                 sprites.contactShadow,
-                sx + dxToBall * finalScale - ctDrawW * 0.5,
-                sy + 9.5 * finalScale - ctDrawH * 0.5,
+                sx + dxToBall * colScale - ctDrawW * 0.5,
+                sy + 9.5 * colScale - ctDrawH * 0.5,
                 ctDrawW,
                 ctDrawH
               );
               ctx.restore();
             }
-
             ctx.restore();
           }
         }
-
         ctx.restore();
       }
 
-      // 3. Draw Sphere: fixed room lighting + rotating grain + dynamic studio lighting,
-      // smoothly morphing into flat #CF5A2E diamond during outro_morph
-      if (p.ballAlpha > 0.01) {
+      // 3. Draw Sphere with rich dynamic ceramic lighting + returning-gradient cross-lit bounce (outro_fall/settle)
+      //    + directional gallery-exposure flattening into exact flat #CF5A2E diamond (outro_flatten!)
+      if (p.ballAlpha > 0.01 && handoffFade > 0.004) {
         const drawSphereDynamicLighting = (
           lx: number,
           ly: number,
@@ -1683,19 +1407,21 @@ export const OnboardingColumnStage: React.FC<OnboardingColumnStageProps> = ({
             Math.min(0.8, (screenX - w * 0.35) / Math.max(260, w * 0.55))
           );
 
-          // a) Subtle key-lamp specular glint gliding gently with horizontal travel toward the right studio lamp
           const specX = lx + rDraw * (0.48 + lampBiasX * 0.14);
           const specY = ly + rDraw * (0.20 - Math.min(0.14, hAboveSurf / 1400));
-          const specR = rDraw * 0.62;
-          const specGrad = ctx.createRadialGradient(specX, specY, rDraw * 0.02, specX, specY, specR);
-          const specAlpha = (0.13 + Math.max(0, lampBiasX) * 0.08) * weight;
+          ctx.save();
+          ctx.translate(specX, specY);
+          ctx.scale(1, 0.78);
+          const specR = rDraw * 0.60;
+          const specGrad = ctx.createRadialGradient(0, 0, rDraw * 0.02, 0, 0, specR);
+          const specAlpha = (0.14 + Math.max(0, lampBiasX) * 0.08) * weight;
           specGrad.addColorStop(0, `rgba(255, 240, 228, ${specAlpha.toFixed(3)})`);
           specGrad.addColorStop(0.45, `rgba(255, 198, 172, ${(specAlpha * 0.38).toFixed(3)})`);
           specGrad.addColorStop(1, 'rgba(255, 198, 172, 0)');
           ctx.fillStyle = specGrad;
-          ctx.fillRect(lx - rDraw, ly - rDraw, rDraw * 2, rDraw * 2);
+          ctx.fillRect(-specR, -specR, specR * 2, specR * 2);
+          ctx.restore();
 
-          // b) Lower-hemisphere warm vermilion bounce reflection off the lit deck directly underneath
           if (surfProximity > 0.03) {
             const bGrad = ctx.createRadialGradient(
               lx + rDraw * 0.08,
@@ -1712,7 +1438,6 @@ export const OnboardingColumnStage: React.FC<OnboardingColumnStageProps> = ({
             ctx.fillRect(lx - rDraw, ly - rDraw, rDraw * 2, rDraw * 2);
           }
 
-          // c) Tight ground-contact ambient darkening along the very bottom curve when pressing on the deck
           if (contactProximity > 0.04) {
             const aoGrad = ctx.createRadialGradient(
               lx - rDraw * 0.06,
@@ -1729,61 +1454,148 @@ export const OnboardingColumnStage: React.FC<OnboardingColumnStageProps> = ({
             ctx.fillRect(lx - rDraw, ly - rDraw, rDraw * 2, rDraw * 2);
           }
 
-          // d) Delicate matte-porcelain upper-left back-rim highlight separating shadow side from #FAF9F7
-          ctx.strokeStyle = `rgba(255, 194, 166, ${(0.16 * weight).toFixed(3)})`;
-          ctx.lineWidth = Math.max(1, 2.2 * (rDraw / BALL_R));
-          ctx.beginPath();
-          ctx.arc(lx, ly, Math.max(1, rDraw - 0.8), Math.PI * 0.96, Math.PI * 1.48);
-          ctx.stroke();
+          const rimAlpha = 0.16 * weight;
+          if (rimAlpha > 0.01) {
+            ctx.strokeStyle = `rgba(255, 194, 166, ${rimAlpha.toFixed(3)})`;
+            ctx.lineWidth = Math.max(1, 2.2 * (rDraw / BALL_R));
+            ctx.beginPath();
+            ctx.arc(lx, ly, Math.max(1, rDraw - 0.8), Math.PI * 0.96, Math.PI * 1.48);
+            ctx.stroke();
+          }
         };
 
-        const isMorphOrDone = p.phase === 'outro_morph' || p.phase === 'outro_done';
+        // Helper: cross-lit ambient bounce synced with the returning Login ThermalGradientCanvas
+        const drawAmbientReturnBounce = (cx: number, cy: number, rad: number, mix: number) => {
+          if (mix <= 0.01 || rad <= 2) return;
+          // Bottom-left warm vermilion kiss reflecting the returning bottom-left drape
+          const blGrad = ctx.createRadialGradient(
+            cx - rad * 0.62,
+            cy + rad * 0.58,
+            rad * 0.04,
+            cx - rad * 0.42,
+            cy + rad * 0.42,
+            rad * 0.96
+          );
+          blGrad.addColorStop(0, `rgba(255, 86, 42, ${(0.28 * mix).toFixed(3)})`);
+          blGrad.addColorStop(0.5, `rgba(255, 62, 16, ${(0.10 * mix).toFixed(3)})`);
+          blGrad.addColorStop(1, 'rgba(255, 62, 16, 0)');
+          ctx.fillStyle = blGrad;
+          ctx.fillRect(cx - rad, cy - rad, rad * 2, rad * 2);
 
-        if (isMorphOrDone) {
-          const t = p.phase === 'outro_done' ? 1 : p.outroMorphT;
-          const shapeEase = smootherstep(t);
-          const colorEase = smoothstep(clamp01((t - 0.08) / 0.72));
-          const rotEase = smootherstep(clamp01(t / 0.88));
+          // Top-right delicate peach light wrap reflecting the returning top-right counterbalance
+          const trGrad = ctx.createRadialGradient(
+            cx + rad * 0.64,
+            cy - rad * 0.58,
+            rad * 0.02,
+            cx + rad * 0.46,
+            cy - rad * 0.40,
+            rad * 0.88
+          );
+          trGrad.addColorStop(0, `rgba(255, 224, 200, ${(0.30 * mix).toFixed(3)})`);
+          trGrad.addColorStop(0.48, `rgba(255, 198, 168, ${(0.12 * mix).toFixed(3)})`);
+          trGrad.addColorStop(1, 'rgba(255, 198, 168, 0)');
+          ctx.fillStyle = trGrad;
+          ctx.fillRect(cx - rad, cy - rad, rad * 2, rad * 2);
+        };
 
-          const svgScale = compact
-            ? (LOCKUP_MOBILE_SVG_H / LOCKUP_MOBILE_VIEWBOX_H) * LOCKUP_MOBILE_MARK_SCALE
-            : LOCKUP_DESKTOP_SVG_H / LOCKUP_DESKTOP_VIEWBOX_H;
-          const targetCenterX = w * 0.5;
-          const targetCenterY = h * (compact ? LOCKUP_MOBILE_OPTICAL_Y : LOCKUP_DESKTOP_OPTICAL_Y);
-          const targetHalf = 80.0 * svgScale;
-          const targetCornerR = 28.0 * svgScale;
+        const isCushionActive =
+          p.phase === 'outro_fall' ||
+          p.phase === 'outro_settle' ||
+          p.phase === 'outro_flatten' ||
+          p.phase === 'outro_hero_hold' ||
+          p.phase === 'outro_done';
 
-          const startR = p.outroMorphStartR > 0 ? p.outroMorphStartR : BALL_R * finalScale;
-          const cx = lerp(p.outroMorphStartX, targetCenterX, shapeEase);
-          const cy = lerp(p.outroMorphStartY, targetCenterY, shapeEase);
-          const halfSide = lerp(startR, targetHalf, shapeEase);
-          const cornerR = lerp(startR, targetCornerR, shapeEase);
-          const angle = lerp(0, Math.PI / 4, rotEase);
+        const isFlattenOrDone =
+          p.phase === 'outro_flatten' ||
+          p.phase === 'outro_hero_hold' ||
+          p.phase === 'outro_done';
 
-          // Fade canvas diamond smoothly right after crisp SVG diamond takes over on top
-          const handoffFade =
-            p.phase === 'outro_done'
-              ? 1 - clamp01(p.outroDoneSec / OUTRO_HANDOFF_FADE_SEC)
-              : 1;
+        const ballVisualScale = finalScale * Math.min(1, p.ballScale);
+        // Pure real-world coordinates projected through the continuous crane camera (ZERO fake Bézier override!)
+        let sphereCenterX = anchorScreenX + (rBx - rCamX) * finalScale;
+        let sphereCenterY = anchorScreenY + (rBy - rCamY) * finalScale + 10 * finalScale - BALL_R * ballVisualScale;
+        let rDraw = BALL_R * ballVisualScale;
 
-          if (handoffFade > 0.004) {
+        // Whisper-soft displaced thermal updraft cushion directly beneath the falling sphere while braking
+        if (p.phase === 'outro_fall' && rCushionMix > 0.04 && rBrakeNorm > 0.02) {
+          const haloAlpha = clamp01(rCushionMix * rBrakeNorm * 0.44);
+          if (haloAlpha > 0.012) {
+            const cushionW = rDraw * (2.35 + rBrakeNorm * 0.95);
+            const cushionH = rDraw * (0.90 + rBrakeNorm * 0.28);
+            const cushionY = sphereCenterY + rDraw * 0.92;
             ctx.save();
-            ctx.globalAlpha = clamp01(p.ballAlpha * handoffFade);
-            ctx.translate(cx, cy);
-            ctx.rotate(angle);
-            traceRoundedSquare(ctx, halfSide, cornerR);
-            ctx.clip();
+            ctx.translate(sphereCenterX, cushionY);
+            ctx.scale(1, cushionH / cushionW);
+            const cGrad = ctx.createRadialGradient(0, 0, cushionW * 0.06, 0, 0, cushionW);
+            cGrad.addColorStop(0.0, `rgba(255, 118, 66, ${(haloAlpha * 0.72).toFixed(3)})`);
+            cGrad.addColorStop(0.45, `rgba(255, 198, 168, ${(haloAlpha * 0.36).toFixed(3)})`);
+            cGrad.addColorStop(1.0, 'rgba(255, 224, 200, 0)');
+            ctx.fillStyle = cGrad;
+            ctx.fillRect(-cushionW, -cushionW, cushionW * 2, cushionW * 2);
+            ctx.restore();
+          }
+        }
 
-            // Base brand orange fill emerges smoothly underneath relaxing ceramic studio light
-            ctx.fillStyle = `rgb(${BRAND_ORANGE_RGB[0]}, ${BRAND_ORANGE_RGB[1]}, ${BRAND_ORANGE_RGB[2]})`;
-            ctx.fillRect(-halfSide - 2, -halfSide - 2, (halfSide + 2) * 2, (halfSide + 2) * 2);
+        if (isFlattenOrDone) {
+          // Subtle final lock onto exact optical center (typically < 1px spring residual)
+          const lockEase = smootherstep(clamp01(rFlattenT / 0.16));
+          sphereCenterX = lerp(sphereCenterX, w * 0.50, lockEase);
+          sphereCenterY = lerp(sphereCenterY, targetOpticalY, lockEase);
+          const startR = lerp(rDraw, heroRTargetPx, lockEase);
 
-            const litFade = 1 - colorEase;
-            if (litFade > 0.006) {
-              const spriteDraw = halfSide * (sprites.ballSize / BALL_R);
+          // Slow Photorealistic Studio-Exposure Transformation:
+          // 1) Warm fill light opens the lower shadow pole first
+          // 2) Outer silhouette continuously relaxes from circle -> official 45° rounded #CF5A2E diamond
+          // 3) Specular ceramic dome widens like a diffusing softbox into print-matte terracotta
+          // 4) Fine bevel rim highlight & tactile analog ceramic grain exhale smoothly away
+          const targetDiamondHalf = compact ? HERO_DIAMOND_HALF_MOBILE : HERO_DIAMOND_HALF_DESKTOP;
+          const shapeEase = smootherstep(clamp01((rFlattenT - 0.05) / 0.90));
+          const fillShadowEase = smootherstep(clamp01(rFlattenT / 0.72));
+          const domeLiftEase = smootherstep(clamp01((rFlattenT - 0.08) / 0.86));
+          const grainRemain = 1 - smoothstep(clamp01((rFlattenT - 0.22) / 0.64));
+          const halfSide = lerp(startR, targetDiamondHalf, shapeEase);
+          const cornerR = lerp(startR, targetDiamondHalf * 0.35, shapeEase);
+          const localAngle = Math.PI / 4;
+          const baseAlpha = clamp01(p.ballAlpha * handoffFade);
+
+          // Grounded warm atmospheric gallery shadow behind the transforming mark
+          // (smoothly matches AtriumLaunchLoader's dissolving contact shadow for zero seam!)
+          const shadowAlpha = lerp(0.16, 0.10, shapeEase) * baseAlpha;
+          if (shadowAlpha > 0.008) {
+            ctx.save();
+            ctx.translate(sphereCenterX, sphereCenterY + lerp(14, 10, shapeEase) * (halfSide / 50));
+            ctx.scale(1, 0.82);
+            const shR = halfSide * lerp(1.52, 1.38, shapeEase);
+            const shGrad = ctx.createRadialGradient(0, 0, halfSide * 0.12, 0, 0, shR);
+            shGrad.addColorStop(0.0, `rgba(68, 24, 10, ${shadowAlpha.toFixed(3)})`);
+            shGrad.addColorStop(0.48, `rgba(128, 52, 24, ${(shadowAlpha * 0.42).toFixed(3)})`);
+            shGrad.addColorStop(1.0, 'rgba(128, 52, 24, 0)');
+            ctx.fillStyle = shGrad;
+            ctx.fillRect(-shR, -shR, shR * 2, shR * 2);
+            ctx.restore();
+          }
+
+          ctx.save();
+          ctx.globalAlpha = baseAlpha;
+          ctx.translate(sphereCenterX, sphereCenterY);
+          ctx.rotate(localAngle);
+          traceRoundedSquare(ctx, halfSide, cornerR);
+          ctx.clip();
+
+          // Layer A: Exact flat official Atrium Orange (#CF5A2E) matte keystone
+          ctx.fillStyle = `rgb(${BRAND_ORANGE_RGB[0]}, ${BRAND_ORANGE_RGB[1]}, ${BRAND_ORANGE_RGB[2]})`;
+          ctx.fillRect(-halfSide - 2, -halfSide - 2, (halfSide + 2) * 2, (halfSide + 2) * 2);
+
+          // Layer B: Residual 3D ceramic dome & lighting smoothly relaxing under dual studio softboxes
+          if (domeLiftEase < 0.996 || grainRemain > 0.01) {
+            const spriteDraw = halfSide * (sprites.ballSize / BALL_R);
+            ctx.save();
+            ctx.rotate(-localAngle);
+
+            if (domeLiftEase < 0.996) {
+              const domeAlpha = 1 - domeLiftEase;
               ctx.save();
-              ctx.rotate(-angle); // keep studio room lighting anchored while silhouette aligns
-              ctx.globalAlpha = clamp01(p.ballAlpha * handoffFade * litFade);
+              ctx.globalAlpha = clamp01(baseAlpha * domeAlpha);
               ctx.drawImage(
                 sprites.ballLit,
                 -spriteDraw * 0.5,
@@ -1791,8 +1603,35 @@ export const OnboardingColumnStage: React.FC<OnboardingColumnStageProps> = ({
                 spriteDraw,
                 spriteDraw
               );
+              drawSphereDynamicLighting(0, 0, halfSide, 220, domeAlpha, sphereCenterX);
+              drawAmbientReturnBounce(0, 0, halfSide, domeAlpha);
+              ctx.restore();
+
+              // Progressive shadow-pole fill: warm terracotta-coral glaze rises from lower-left first,
+              // softening deep ceramic shadow before the whole surface cools evenly into flat #CF5A2E
+              if (fillShadowEase > 0.01) {
+                const fillGrad = ctx.createRadialGradient(
+                  -halfSide * 0.36,
+                  halfSide * 0.42,
+                  halfSide * 0.08,
+                  -halfSide * 0.08,
+                  halfSide * 0.14,
+                  halfSide * lerp(1.05, 1.95, fillShadowEase)
+                );
+                const fillA = clamp01(fillShadowEase * (1 - domeLiftEase * 0.55) * 0.58);
+                fillGrad.addColorStop(0.0, `rgba(218, 102, 56, ${fillA.toFixed(3)})`);
+                fillGrad.addColorStop(0.58, `rgba(207, 90, 46, ${(fillA * 0.58).toFixed(3)})`);
+                fillGrad.addColorStop(1.0, 'rgba(207, 90, 46, 0)');
+                ctx.fillStyle = fillGrad;
+                ctx.fillRect(-halfSide * 1.6, -halfSide * 1.6, halfSide * 3.2, halfSide * 3.2);
+              }
+            }
+
+            // Unified fine analog ceramic stipple grain stays tactile past the shadow lift, then exhales away
+            if (grainRemain > 0.01) {
               ctx.save();
-              ctx.rotate(p.theta);
+              ctx.globalAlpha = clamp01(baseAlpha * grainRemain * 0.80);
+              ctx.rotate(rTheta);
               ctx.drawImage(
                 sprites.ballGrain,
                 -spriteDraw * 0.5,
@@ -1801,37 +1640,70 @@ export const OnboardingColumnStage: React.FC<OnboardingColumnStageProps> = ({
                 spriteDraw
               );
               ctx.restore();
-              // Preserve exact dynamic lighting from poise and dissolve seamlessly into flat brand orange
-              drawSphereDynamicLighting(0, 0, halfSide, 0, litFade, cx);
-              ctx.restore();
+            }
+
+            // Broad directional softbox exposure wash gliding gracefully from upper-right across the face
+            const washPeak = Math.sin(clamp01(rFlattenT) * Math.PI);
+            if (washPeak > 0.015) {
+              const sweepR = halfSide * lerp(0.95, 2.15, domeLiftEase);
+              const sweepX = lerp(halfSide * 0.58, -halfSide * 0.08, domeLiftEase);
+              const sweepY = lerp(-halfSide * 0.56, halfSide * 0.06, domeLiftEase);
+              const keyWash = ctx.createRadialGradient(
+                sweepX,
+                sweepY,
+                halfSide * 0.03,
+                sweepX,
+                sweepY,
+                sweepR
+              );
+              keyWash.addColorStop(0.0, `rgba(255, 238, 224, ${(0.26 * washPeak).toFixed(3)})`);
+              keyWash.addColorStop(0.45, `rgba(255, 204, 174, ${(0.14 * washPeak).toFixed(3)})`);
+              keyWash.addColorStop(1.0, 'rgba(255, 204, 174, 0)');
+              ctx.fillStyle = keyWash;
+              ctx.fillRect(-halfSide * 1.6, -halfSide * 1.6, halfSide * 3.2, halfSide * 3.2);
             }
 
             ctx.restore();
-          }
-        } else {
-          const contactScreenX = anchorScreenX + (p.bx - p.camX) * finalScale;
-          const contactScreenY =
-            anchorScreenY + (p.by - p.camY) * finalScale + 10 * finalScale + floorRisePx;
-          const ballVisualScale = finalScale * Math.min(1, p.ballScale);
-          const drawBallSize = sprites.ballSize * ballVisualScale;
-          const sphereCenterX = contactScreenX;
-          const sphereCenterY = contactScreenY - BALL_R * ballVisualScale;
 
-          // Velocity-coupled ember wake streaming strictly opposite the sphere's real motion vector
-          if (p.wakeAlpha > 0.015) {
+            // Layer C: Subtle upper-bevel Fresnel edge highlight tracing the freshly formed diamond rim
+            // and melting completely flat so the final handoff stays razor-sharp print matte
+            const rimLife = Math.sin(clamp01((rFlattenT - 0.08) / 0.84) * Math.PI);
+            if (rimLife > 0.02) {
+              ctx.save();
+              const inset = Math.max(0.75, halfSide * 0.022);
+              traceRoundedSquare(ctx, halfSide - inset, Math.max(1, cornerR - inset));
+              const rimGrad = ctx.createLinearGradient(0, -halfSide, 0, halfSide);
+              rimGrad.addColorStop(0.0, `rgba(255, 236, 222, ${(0.34 * rimLife).toFixed(3)})`);
+              rimGrad.addColorStop(0.45, `rgba(255, 210, 184, ${(0.12 * rimLife).toFixed(3)})`);
+              rimGrad.addColorStop(1.0, `rgba(116, 36, 12, ${(0.14 * rimLife).toFixed(3)})`);
+              ctx.strokeStyle = rimGrad;
+              ctx.lineWidth = Math.max(1, 1.9 * (halfSide / 50));
+              ctx.stroke();
+              ctx.restore();
+            }
+          }
+
+          ctx.restore();
+        } else {
+          const drawBallSize = sprites.ballSize * (rDraw / BALL_R);
+          const scaleY = isOutroPhase ? rSquashY : 1;
+          const scaleX = scaleY !== 1 ? 1 / Math.sqrt(Math.max(0.85, scaleY)) : 1;
+
+          // Velocity-coupled ember wake strictly for opening left-edge launch
+          if (!isOutroPhase && p.wakeAlpha > 0.015) {
             const speed = Math.hypot(p.vx, p.vy);
             if (speed > 40) {
               const moveAngle = Math.atan2(p.vy, p.vx);
-              const stretch = Math.min(1.65, 0.55 + speed / 780);
+              const stretch = Math.min(2.15, 0.55 + speed / 680);
               const wakeDrawW = BALL_R * 2.9 * stretch * ballVisualScale;
               const wakeDrawH = BALL_R * 2.1 * (1 - Math.min(0.28, speed / 3600)) * ballVisualScale;
               ctx.save();
               ctx.translate(sphereCenterX, sphereCenterY);
               ctx.rotate(moveAngle);
-              ctx.globalAlpha = Math.max(0, Math.min(0.9, p.wakeAlpha));
+              ctx.globalAlpha = Math.max(0, Math.min(0.88, p.wakeAlpha));
               ctx.drawImage(
                 sprites.emberWake,
-                -wakeDrawW * 0.78,
+                -wakeDrawW * 0.82,
                 -wakeDrawH * 0.5,
                 wakeDrawW,
                 wakeDrawH
@@ -1842,33 +1714,34 @@ export const OnboardingColumnStage: React.FC<OnboardingColumnStageProps> = ({
 
           ctx.save();
           ctx.globalAlpha = Math.max(0, Math.min(1, p.ballAlpha));
+          ctx.translate(sphereCenterX, sphereCenterY);
+          if (scaleY !== 1) ctx.scale(scaleX, scaleY);
           ctx.beginPath();
-          ctx.arc(sphereCenterX, sphereCenterY, BALL_R * ballVisualScale, 0, Math.PI * 2);
+          ctx.arc(0, 0, rDraw, 0, Math.PI * 2);
           ctx.clip();
 
-          // Fixed studio lighting layer
           ctx.drawImage(
             sprites.ballLit,
-            sphereCenterX - drawBallSize * 0.5,
-            sphereCenterY - drawBallSize * 0.5,
+            -drawBallSize * 0.5,
+            -drawBallSize * 0.5,
             drawBallSize,
             drawBallSize
           );
 
-          // Physically rotated pre-tinted stipple disc (single hardware source-over pass — zero CPU readback)
           ctx.save();
-          ctx.translate(sphereCenterX, sphereCenterY);
-          ctx.rotate(p.theta);
+          ctx.rotate(rTheta);
           ctx.drawImage(sprites.ballGrain, -drawBallSize * 0.5, -drawBallSize * 0.5, drawBallSize, drawBallSize);
           ctx.restore();
 
-          // Dynamic studio lighting pass: key-light specular parallax, surface scarlet bounce & contact AO kiss
-          const rDraw = BALL_R * ballVisualScale;
-          const surfaceY = isOutroPhase
-            ? p.outroGroundY
-            : columnWorldCenter(p.toStep).y;
-          const hAboveSurf = Math.max(0, surfaceY - p.by);
-          drawSphereDynamicLighting(sphereCenterX, sphereCenterY, rDraw, hAboveSurf, 1);
+          const surfaceY = columnWorldCenter(p.toStep).y;
+          const hAboveSurf = isCushionActive ? Math.max(0, Math.max(surfaceY - rBy, rCushionMix * 220)) : Math.max(0, surfaceY - rBy);
+          drawSphereDynamicLighting(0, 0, rDraw, hAboveSurf, 1, sphereCenterX);
+
+          // Cross-lit ambient bounce arrives smoothly inside the sphere as the returning ThermalGradientCanvas cushions it
+          if (isCushionActive) {
+            const bounceMix = p.phase === 'outro_settle' ? 1 : smoothstep(clamp01(rCushionMix * 1.15));
+            drawAmbientReturnBounce(0, 0, rDraw, bounceMix);
+          }
 
           ctx.restore();
         }
@@ -1895,6 +1768,20 @@ export const OnboardingColumnStage: React.FC<OnboardingColumnStageProps> = ({
 
   const stepPhysics = (dt: number) => {
     const p = physRef.current;
+    // Snapshot state prior to stepping for smooth fixed-timestep render interpolation
+    p.prevBx = p.bx;
+    p.prevBy = p.by;
+    p.prevTheta = p.theta;
+    p.prevCamX = p.camX;
+    p.prevCamY = p.camY;
+    p.prevZoom = p.zoom;
+    p.prevCushionMix = p.outroCushionMix;
+    p.prevBrakeNorm = p.outroBrakeNorm;
+    p.prevCenterBlend = p.outroCenterBlend;
+    p.prevColExitT = p.outroColExitT;
+    p.prevFlattenT = p.outroFlattenT;
+    p.prevSquashY = p.outroSquashY;
+
     const fromPos = columnWorldCenter(p.fromStep);
     const targetPos = columnWorldCenter(p.toStep);
     const restZoom = isFinalStep || p.toStep >= maxStep ? 0.88 : 1.0;
@@ -2180,19 +2067,20 @@ export const OnboardingColumnStage: React.FC<OnboardingColumnStageProps> = ({
       }
     } else if (p.phase === 'outro_roll') {
       p.outroElapsed += dt;
-      // Right-zone monolith ground rises smoothly into the exact space vacated by the fading content
-      const riseT = clamp01(p.outroElapsed / 0.58);
-      p.outroGroundRisePx = (compact ? 95 : 145) * (1 - smootherstep(riseT));
-      p.outroGroundAlpha = smoothstep(clamp01(p.outroElapsed / 0.42));
-      p.outroGroundExpand = 0;
-      p.outroCenterBlend = 0; // Keep column firmly anchored left during push-off!
+      p.outroFallSec = 0;
+      p.outroCushionMix = 0;
+      p.outroBrakeNorm = 0;
+      p.outroCenterBlend = 0;
+      p.outroSettleT = 0;
+      p.outroFlattenT = 0;
+      p.outroSquashY = 1;
       p.wakeAlpha = 0;
       p.authGlowAlpha = 0;
 
-      // Exact same heavy-ceramic push-off physics as normal step transitions (roll_off)
+      // Exact same heavy-ceramic push-off physics as Steps 0..11
       const distRemaining = Math.max(0, p.outroLipX - p.bx);
-      const cruiseVx = p.outroFreefallVx * 0.90;
-      const ax = (cruiseVx - p.vx) * 6.4;
+      const cruiseVx = p.outroFreefallVx * 0.92;
+      const ax = (cruiseVx - p.vx) * 6.8;
       p.vx += ax * dt;
       p.bx += p.vx * dt;
       p.by = p.outroColY;
@@ -2205,17 +2093,11 @@ export const OnboardingColumnStage: React.FC<OnboardingColumnStageProps> = ({
       }
     } else if (p.phase === 'outro_tip') {
       p.outroElapsed += dt;
-      const riseT = clamp01(p.outroElapsed / 0.58);
-      p.outroGroundRisePx = (compact ? 95 : 145) * (1 - smootherstep(riseT));
-      p.outroGroundAlpha = smoothstep(clamp01(p.outroElapsed / 0.42));
-      p.outroGroundExpand = 0;
-      p.outroCenterBlend = 0;
 
-      // Exact same parallel-axis fulcrum tip-over as normal steps (tipping)
       const span = Math.max(12, p.outroTipX - p.outroLipX);
       const tipProgress = clamp01((p.bx - p.outroLipX) / span);
       const phi = tipProgress * (Math.PI * 0.31);
-      const tangentialG = (5 / 7) * OUTRO_GRAVITY * Math.max(0.18, Math.sin(phi));
+      const tangentialG = (5 / 7) * GRAVITY * Math.max(0.18, Math.sin(phi));
       p.vy += tangentialG * dt;
       p.vx += (p.outroFreefallVx - p.vx) * 5.2 * dt;
       p.bx += p.vx * dt;
@@ -2224,133 +2106,113 @@ export const OnboardingColumnStage: React.FC<OnboardingColumnStageProps> = ({
       p.theta += p.omega * dt;
 
       if (p.bx >= p.outroTipX) {
-        const remDropY = Math.max(10, p.outroGroundY - p.by);
-        const disc = p.vy * p.vy + 2 * OUTRO_GRAVITY * remDropY;
-        const tFall = Math.max(0.08, (-p.vy + Math.sqrt(disc)) / OUTRO_GRAVITY);
-        const dragComp = Math.max(0.85, 1 - 0.5 * AIR_DRAG * tFall);
-        p.vx = (p.outroTouchdownX - p.bx) / (tFall * dragComp);
+        p.outroFallSec = 0;
+        p.outroCushionMix = 0;
+        p.outroBrakeNorm = 0;
+        p.outroCenterBlend = 0;
+        p.outroColExitT = 0;
+        p.outroSquashY = 1;
         p.phase = 'outro_fall';
       }
     } else if (p.phase === 'outro_fall') {
+      // Option B — Real Gravity Freefall into Viscous Thermal Cushion Arrest (ZERO fake Bézier override!)
       p.outroElapsed += dt;
-      const riseT = clamp01(p.outroElapsed / 0.58);
-      p.outroGroundRisePx = (compact ? 95 : 145) * (1 - smootherstep(riseT));
-      p.outroGroundAlpha = 1;
-      // Whisper of anchor glide begins cleanly mid-fall toward the right-zone deck
-      const fallFrac = clamp01((p.by - p.outroColY) / Math.max(1, p.outroGroundY - p.outroColY));
-      p.outroCenterBlend = fallFrac * fallFrac * 0.14;
-      p.outroGroundExpand = 0;
+      p.outroFallSec += dt;
 
-      // Exact same pure Newtonian gravity freefall as normal steps (freefall)
-      p.vy += OUTRO_GRAVITY * dt;
-      p.vx *= Math.max(0, 1 - AIR_DRAG * dt);
+      const fallDepth = Math.max(0, p.by - p.outroColY);
+      const cushionTarget = smootherstep(
+        clamp01((fallDepth - OUTRO_CUSHION_START_DY) / (OUTRO_CUSHION_FULL_DY - OUTRO_CUSHION_START_DY))
+      );
+      p.outroCushionMix = Math.max(p.outroCushionMix, cushionTarget);
+
+      // Graceful monotonic departure exit for Column 11: stays rock-solid during breakaway (~0.08s),
+      // lets the ball visibly outrun and drop past it, then glides up-and-left and dissolves by ~0.88s
+      const colExitByTime = clamp01((p.outroFallSec - 0.08) / 0.80);
+      const colExitByDepth = clamp01((fallDepth - 180) / 560);
+      p.outroColExitT = Math.max(p.outroColExitT, smootherstep(Math.max(colExitByTime, colExitByDepth)));
+
+      // Pure isotropic viscous fluid drag so the ball NEVER hooks or changes direction mid-catch —
+      // it accelerates genuinely along its natural ballistic arc and slows dead straight down that vector!
+      const velSpeed = Math.hypot(p.vx, p.vy);
+      const drag = AIR_DRAG + (2.55 + 0.00028 * velSpeed) * p.outroCushionMix;
+      const ax = -drag * p.vx;
+      const ay = GRAVITY * (1 - p.outroCushionMix) - drag * p.vy;
+
+      p.vx += ax * dt;
+      p.vy += ay * dt;
+      if (p.vy < 0 && p.outroCushionMix > 0.5) p.vy = 0; // never rebound upward — pure heavy viscous arrest
       p.bx += p.vx * dt;
       p.by += p.vy * dt;
-      p.omega *= Math.max(0, 1 - 0.10 * dt);
+
+      // Viscous rotational decay preserves heavy ceramic angular momentum into stillness
+      p.omega *= Math.max(0, 1 - (0.08 + 2.0 * p.outroCushionMix) * dt);
       p.theta += p.omega * dt;
 
-      if (p.vy > 0 && p.by >= p.outroGroundY) {
-        const impactVy = p.vy;
-        p.by = p.outroGroundY;
-        p.vy = 0;
-        p.outroGroundRisePx = 0;
+      // Tactile acceleration stretch -> delicate underside cushion compression -> perfect sphere at rest
+      const brakeIntensity = clamp01((-ay) / 2850) * p.outroCushionMix;
+      p.outroBrakeNorm += (brakeIntensity - p.outroBrakeNorm) * Math.min(1, dt * 8);
+      const stretchSpeed = clamp01(p.vy / 1750) * (1 - p.outroCushionMix * 0.82);
+      const targetSquash = 1 + 0.044 * stretchSpeed - 0.026 * p.outroBrakeNorm;
+      p.outroSquashY += (targetSquash - p.outroSquashY) * Math.min(1, dt * 11);
 
-        // Exact velvety ceramic weight absorption into the fluid-head camera (zero bounce)
-        const thudImpulse = Math.min(96, impactVy * 0.092);
-        p.camVy += thudImpulse;
+      // Single unified crane anchor sweep matched 1:1 with the camera jib move (zero competing S-wiggle!)
+      p.outroCenterBlend = smootherstep(clamp01((p.outroFallSec - 0.35) / 1.95));
 
-        // Classical rough-surface rolling-slip impulse tuned for a majestic, unhurried tracking roll
-        // across the mountain plateau so the camera leaves the Step 11 column cleanly off-screen left
-        const remRoll = p.outroRestX - p.bx;
-        const rollDir = Math.sign(remRoll) || 1;
-        const dist = Math.max(24, Math.abs(remRoll));
-        const postImpactVx = ((5 / 7) * p.vx + (2 / 7) * p.omega * BALL_R) * 0.90;
-        const targetSettleSec = compact ? 1.55 : 1.85;
-        const desiredEntry = (2 * dist) / targetSettleSec;
-        const entrySpeed = Math.max(
-          Math.abs(postImpactVx) * 1.15,
-          Math.min(compact ? 780 : 1080, desiredEntry)
-        );
-        p.rollDir = rollDir;
-        p.vx = rollDir * entrySpeed;
-        p.arrestDecel = (entrySpeed * entrySpeed) / (2 * dist);
-        p.phase = 'outro_settle';
-      }
-    } else if (p.phase === 'outro_settle') {
-      p.outroElapsed += dt;
-      p.outroGroundAlpha = 1;
-      p.outroGroundRisePx = 0;
-
-      const rem = (p.outroRestX - p.bx) * p.rollDir;
-      const spd = p.vx * p.rollDir;
-      const totalRollDist = Math.max(1, Math.abs(p.outroRestX - p.outroTouchdownX));
-      const rollProgress = clamp01(1 - Math.max(0, rem) / totalRollDist);
-
-      // Ground grows seamlessly leftward from the content space to full viewport width as the ball rolls
-      p.outroGroundExpand = clamp01(rollProgress / 0.86);
-      // Camera viewport anchor glides in lockstep from left 36vw zone to exact dead-center (w * 0.50)
-      p.outroCenterBlend = lerp(0.14, 1.0, smootherstep(rollProgress));
-
-      if (rem <= 0.6 || spd <= 5) {
-        p.bx = p.outroRestX;
-        p.by = p.outroGroundY;
+      const speedNow = Math.hypot(p.vx, p.vy);
+      if (
+        (p.outroCushionMix >= 0.96 && speedNow < 24 && p.outroCenterBlend >= 0.98) ||
+        p.outroFallSec >= OUTRO_FALL_MAX_SEC
+      ) {
         p.vx = 0;
         p.vy = 0;
         p.omega = 0;
-        p.outroGroundExpand = 1;
+        p.outroCushionMix = 1;
         p.outroCenterBlend = 1;
-        p.outroPoiseSec = 0;
-        p.phase = 'outro_poise';
-      } else {
-        const nextSpd = Math.max(0, spd - p.arrestDecel * dt);
-        p.vx = p.rollDir * nextSpd;
-        p.bx += p.vx * dt;
-        if ((p.outroRestX - p.bx) * p.rollDir <= 0) {
-          p.bx = p.outroRestX;
-          p.vx = 0;
-          p.omega = 0;
-          p.outroGroundExpand = 1;
-          p.outroCenterBlend = 1;
-          p.outroPoiseSec = 0;
-          p.phase = 'outro_poise';
-        } else {
-          p.omega = p.vx / BALL_R;
-          p.theta += p.omega * dt;
-        }
-        p.by = p.outroGroundY;
+        p.outroColExitT = 1;
+        p.outroSettleT = 0;
+        p.phase = 'outro_settle';
       }
-    } else if (p.phase === 'outro_poise') {
+    } else if (p.phase === 'outro_settle') {
+      // Quiet suspended embrace at dead desktop center while Steadicam follow-through lands softly
       p.outroElapsed += dt;
+      p.outroCushionMix = 1;
       p.outroCenterBlend = 1;
-      p.outroGroundExpand = 1;
-      p.outroGroundAlpha = 1;
-      p.outroGroundRisePx = 0;
-      p.outroPoiseSec += dt;
+      p.outroColExitT = 1;
+      p.outroBrakeNorm += (0 - p.outroBrakeNorm) * Math.min(1, dt * 8);
+      p.outroSquashY += (1 - p.outroSquashY) * Math.min(1, dt * 14);
+      p.outroSettleT = clamp01(p.outroSettleT + dt / OUTRO_SETTLE_SEC);
 
-      if (p.outroPoiseSec >= OUTRO_POISE_SEC) {
-        // Snapshot exact current pixel center & radius for 0px-jump morph into SVG MARK_DIAMOND
-        const vp = viewportRef.current;
-        const currentScale = vp.baseScale * p.zoom;
-        p.outroMorphStartX = vp.anchorScreenX + (p.bx - p.camX) * currentScale;
-        p.outroMorphStartY =
-          vp.anchorScreenY + (p.by - p.camY) * currentScale + 10 * currentScale - BALL_R * currentScale;
-        p.outroMorphStartR = BALL_R * currentScale;
-        p.outroMorphT = 0;
-        p.phase = 'outro_morph';
+      if (p.outroSettleT >= 1) {
+        p.outroSettleT = 1;
+        p.outroBrakeNorm = 0;
+        p.outroSquashY = 1;
+        p.outroFlattenT = 0;
+        p.phase = 'outro_flatten';
       }
-    } else if (p.phase === 'outro_morph') {
+    } else if (p.phase === 'outro_flatten') {
+      // Directional gallery-exposure flattening from matte ceramic sphere into exact flat #CF5A2E diamond
       p.outroElapsed += dt;
+      p.outroCushionMix = 1;
       p.outroCenterBlend = 1;
-      p.outroMorphT = clamp01(p.outroMorphT + dt / OUTRO_MORPH_SEC);
+      p.outroColExitT = 1;
+      p.outroBrakeNorm = 0;
+      p.outroSquashY = 1;
+      p.outroFlattenT = clamp01(p.outroFlattenT + dt / OUTRO_FLATTEN_SEC);
 
-      // Textured monolith ground lowers and dissolves peacefully into pure white
-      const gEase = smootherstep(clamp01(p.outroMorphT / 0.85));
-      p.outroGroundDropPx = gEase * (compact ? 110 : 190);
-      p.outroGroundAlpha = 1 - smoothstep(clamp01(p.outroMorphT / 0.68));
+      if (p.outroFlattenT >= 1) {
+        p.outroFlattenT = 1;
+        p.outroHeroHoldSec = 0;
+        p.phase = 'outro_hero_hold';
+      }
+    } else if (p.phase === 'outro_hero_hold') {
+      p.outroElapsed += dt;
+      p.outroCushionMix = 1;
+      p.outroCenterBlend = 1;
+      p.outroColExitT = 1;
+      p.outroFlattenT = 1;
+      p.outroHeroHoldSec += dt;
 
-      if (p.outroMorphT >= 1) {
-        p.outroMorphT = 1;
-        p.outroGroundAlpha = 0;
+      if (p.outroHeroHoldSec >= OUTRO_HERO_HOLD_SEC) {
         p.outroDoneSec = 0;
         p.phase = 'outro_done';
         if (!p.outroNotified) {
@@ -2360,8 +2222,10 @@ export const OnboardingColumnStage: React.FC<OnboardingColumnStageProps> = ({
       }
     } else if (p.phase === 'outro_done') {
       p.outroDoneSec += dt;
-      p.outroGroundAlpha = 0;
-      p.outroMorphT = 1;
+      p.outroCushionMix = 1;
+      p.outroCenterBlend = 1;
+      p.outroColExitT = 1;
+      p.outroFlattenT = 1;
     }
 
     // --- 2. Weighted Fluid-Head Cinema Camera Rig ---
@@ -2485,90 +2349,80 @@ export const OnboardingColumnStage: React.FC<OnboardingColumnStageProps> = ({
       camZeta = 0.98;
       zOmega = 4.0;
     } else if (p.phase === 'outro_roll') {
-      // Act 1 — Intimate lock & anticipation: subtle forward lead, gentle lens breath out
       const lipSpan = Math.max(1, p.outroLipX - p.outroColX);
       const rollFrac = clamp01((p.bx - p.outroColX) / lipSpan);
       const sm = smoothstep(rollFrac);
       camTargetX = p.bx + p.vx * (0.08 + 0.14 * sm);
-      camTargetY = p.outroColY + sm * sm * 36;
-      zoomTarget = 0.88 - sm * 0.045;
+      camTargetY = p.outroColY + sm * sm * 34;
+      zoomTarget = 0.88 - sm * 0.04;
       camOmega = 5.4;
       camZeta = 0.98;
       zOmega = 3.2;
       zZeta = 1.0;
     } else if (p.phase === 'outro_tip') {
-      // Act 2a — Crane reveal over the crest: widen and tilt right to frame the chasm & cliff brow
       const tipSpan = Math.max(1, p.outroTipX - p.outroLipX);
       const tf = clamp01((p.bx - p.outroLipX) / tipSpan);
-      camTargetX = p.bx + p.vx * 0.22 + tf * 48;
-      camTargetY = p.by + 42 + tf * 86 + p.vy * 0.10;
-      zoomTarget = Math.max(0.70, 0.835 - tf * 0.115);
+      camTargetX = p.bx + p.vx * 0.20 + tf * 42;
+      camTargetY = p.by + 40 + tf * 78 + p.vy * 0.10;
+      zoomTarget = Math.max(0.74, 0.84 - tf * 0.09);
       camOmega = 6.2;
       camZeta = 0.96;
       zOmega = 3.8;
       zZeta = 1.0;
     } else if (p.phase === 'outro_fall') {
-      // Act 2b — Wide establishing crane: frame both column (left) and mountain edge (right) across open chasm
-      const dropSpanOutro = Math.max(1, p.outroGroundY - p.outroColY);
-      const df = clamp01((p.by - p.outroColY) / dropSpanOutro);
-      const preFrame = Math.sin(df * Math.PI);
-      const xBlend = Math.min(0.50, df * 0.62);
-      camTargetX =
-        p.bx * (1 - xBlend) + p.outroTouchdownX * xBlend + p.vx * (0.14 - 0.08 * xBlend);
-      camTargetY = p.by + p.vy * 0.13 + preFrame * 28;
-      zoomTarget = Math.max(compact ? 0.68 : 0.66, 0.72 - Math.min(0.06, speed / 7800));
-      camOmega = 7.4;
-      camZeta = 0.98;
-      zOmega = 4.0;
-      zZeta = 1.0;
-    } else if (p.phase === 'outro_settle' || p.phase === 'outro_poise') {
-      // Act 3 & 4 — Sweeping lateral tracking dolly with forward lead-room & slow hero push-in
-      // Leaves the column physically behind off-screen left as the plateau fills the entire viewport
-      const totalRollDist = Math.max(1, Math.abs(p.outroRestX - p.outroTouchdownX));
-      const remFrac =
-        p.phase === 'outro_poise'
-          ? 0
-          : clamp01(Math.abs(p.outroRestX - p.bx) / totalRollDist);
-      const progress = 1 - remFrac;
-      const settleEase = smootherstep(progress);
-      // Forward lead-room peaks mid-roll for kinetic momentum, then eases cleanly to dead center
-      const leadBell = p.phase === 'outro_poise' ? 0 : Math.sin(progress * Math.PI);
-      const leadPx = leadBell * (compact ? 48 : 95);
-      camTargetX = p.bx + leadPx * (1 - settleEase * 0.35);
-      // Gentle horizon drop settles calmly onto hero framing above the vermilion massif
-      camTargetY = lerp(p.outroGroundY - 6, p.outroGroundY - (compact ? 24 : 38), settleEase);
-      const heroZoom = compact ? OUTRO_HERO_ZOOM_COMPACT : OUTRO_HERO_ZOOM_DESKTOP;
-      // Hold slightly wide right after impact so the mountain edge reads dramatically before pushing in
-      const zoomEase = smootherstep(clamp01((progress - 0.14) / 0.86));
-      zoomTarget = lerp(compact ? 0.69 : 0.67, heroZoom, zoomEase);
-      camOmega = p.phase === 'outro_poise' ? 4.2 : 5.8;
-      camZeta = 1.05; // velvety fluid-head stop absorbing touchdown with zero bounce
-      zOmega = 2.4; // slow, authoritative cinema dolly push-in
-      zZeta = 1.06;
-    } else if (p.phase === 'outro_morph' || p.phase === 'outro_done') {
-      // Hold camera steady while screen-space morph takes over cleanly with zero camera drift
-      camTargetX = p.camX;
-      camTargetY = p.camY;
-      zoomTarget = p.zoom;
-      p.camVx = 0;
-      p.camVy = 0;
-      p.zoomV = 0;
+      // Three-act desktop crane camera chase:
+      // 1) Slight breakaway lag & gentle pull-back so the fall feels weighty and Column 11 shoots up-left
+      // 2) Sweeping crane catch pushing smoothly into exact desktop hero radius (58px)
+      // 3) Slightly underdamped vertical settle (zeta 0.84) for authentic Steadicam follow-through!
+      const vp = viewportRef.current;
+      const heroRTargetPx = compact ? HERO_SPHERE_R_MOBILE : HERO_SPHERE_R_DESKTOP;
+      const exactHeroZoom = Math.max(0.42, heroRTargetPx / (BALL_R * Math.max(0.1, vp.baseScale)));
+      const centerOffsetWorldY = 10 - BALL_R; // exact world offset placing sphere CENTER on targetOpticalY
+
+      // Single unified critically-damped TechnoCrane match-move synced 1:1 with outroCenterBlend:
+      // 1) Initial breakaway lag lets the ball drop cleanly forward & down without changing screen direction
+      // 2) Wide dolly pull-back around peak freefall velocity sells real altitude & acceleration
+      // 3) Smooth zero-overshoot push-in straight to exact 58px hero radius at dead center!
+      const chaseT = smootherstep(clamp01((p.outroFallSec - 0.35) / 1.95));
+      const pullNorm = clamp01(p.outroFallSec / 2.15);
+      const craneBreath = Math.sin(Math.pow(pullNorm, 0.78) * Math.PI);
+      camTargetX = p.bx + p.vx * 0.08 * (1 - chaseT);
+      camTargetY = p.by + centerOffsetWorldY * chaseT - (1 - chaseT) * 62;
+      zoomTarget = lerp(0.84, exactHeroZoom, chaseT) - craneBreath * 0.165;
+      camOmega = lerp(4.2, 6.2, chaseT);
+      camZeta = 0.98; // critically damped rail glide — zero overshoot wobble or lateral wiggle
+      zOmega = 3.2;
+      zZeta = 1.02;
+    } else if (
+      p.phase === 'outro_settle' ||
+      p.phase === 'outro_flatten' ||
+      p.phase === 'outro_hero_hold' ||
+      p.phase === 'outro_done'
+    ) {
+      // Lock spring arm smoothly onto sphere center at exact hero radius while any tiny Steadicam residual settles
+      const vp = viewportRef.current;
+      const heroRTargetPx = compact ? HERO_SPHERE_R_MOBILE : HERO_SPHERE_R_DESKTOP;
+      const exactHeroZoom = Math.max(0.42, heroRTargetPx / (BALL_R * Math.max(0.1, vp.baseScale)));
+      camTargetX = p.bx;
+      camTargetY = p.by + (10 - BALL_R);
+      zoomTarget = exactHeroZoom;
+      camOmega = 6.8;
+      camZeta = 0.94;
+      zOmega = 5.4;
+      zZeta = 1.02;
     }
 
-    // Semi-implicit Euler damped spring-arm (zero sloppy overshoot)
-    if (p.phase !== 'outro_morph' && p.phase !== 'outro_done') {
-      const cax = camOmega * camOmega * (camTargetX - p.camX) - 2 * camZeta * camOmega * p.camVx;
-      const cay = camOmega * camOmega * (camTargetY - p.camY) - 2 * camZeta * camOmega * p.camVy;
-      p.camVx += cax * dt;
-      p.camVy += cay * dt;
-      p.camX += p.camVx * dt;
-      p.camY += p.camVy * dt;
+    // Continuous semi-implicit Euler damped spring-arm across ALL phases (zero velocity resets!)
+    const cax = camOmega * camOmega * (camTargetX - p.camX) - 2 * camZeta * camOmega * p.camVx;
+    const cay = camOmega * camOmega * (camTargetY - p.camY) - 2 * camZeta * camOmega * p.camVy;
+    p.camVx += cax * dt;
+    p.camVy += cay * dt;
+    p.camX += p.camVx * dt;
+    p.camY += p.camVy * dt;
 
-      // Heavier fluid-head dolly inertia on zoom lens
-      const za = zOmega * zOmega * (zoomTarget - p.zoom) - 2 * zZeta * zOmega * p.zoomV;
-      p.zoomV += za * dt;
-      p.zoom += p.zoomV * dt;
-    }
+    const za = zOmega * zOmega * (zoomTarget - p.zoom) - 2 * zZeta * zOmega * p.zoomV;
+    p.zoomV += za * dt;
+    p.zoom += p.zoomV * dt;
   };
 
   const isSystemAtRest = (): boolean => {
@@ -2913,7 +2767,7 @@ export const OnboardingColumnStage: React.FC<OnboardingColumnStageProps> = ({
     startLoop();
   }, [pulseKey, maxStep, isFinalStep]);
 
-  // Continuous Step 11 -> Finale launch choreography (uses the EXACT real Step 11 ball, column & camera)
+  // Continuous Step 11 -> Option B ("Thermal Cushion Arrest") desktop launch choreography
   useEffect(() => {
     const p = physRef.current;
     const inOutro =
@@ -2921,8 +2775,8 @@ export const OnboardingColumnStage: React.FC<OnboardingColumnStageProps> = ({
       p.phase === 'outro_tip' ||
       p.phase === 'outro_fall' ||
       p.phase === 'outro_settle' ||
-      p.phase === 'outro_poise' ||
-      p.phase === 'outro_morph' ||
+      p.phase === 'outro_flatten' ||
+      p.phase === 'outro_hero_hold' ||
       p.phase === 'outro_done';
 
     if (!isLaunching) {
@@ -2931,21 +2785,35 @@ export const OnboardingColumnStage: React.FC<OnboardingColumnStageProps> = ({
         p.phase = 'settled';
         p.bx = colPos.x;
         p.by = colPos.y;
+        p.prevBx = colPos.x;
+        p.prevBy = colPos.y;
         p.vx = 0;
         p.vy = 0;
         p.omega = 0;
         p.camX = colPos.x;
         p.camY = colPos.y;
+        p.prevCamX = colPos.x;
+        p.prevCamY = colPos.y;
         p.camVx = 0;
         p.camVy = 0;
         p.zoom = isFinalStep || stepIndex >= maxStep ? 0.88 : 1.0;
+        p.prevZoom = p.zoom;
         p.zoomV = 0;
-        p.outroGroundAlpha = 0;
-        p.outroGroundExpand = 0;
-        p.outroGroundRisePx = 0;
-        p.outroGroundDropPx = 0;
+        p.outroFallSec = 0;
+        p.outroCushionMix = 0;
+        p.prevCushionMix = 0;
+        p.outroBrakeNorm = 0;
+        p.prevBrakeNorm = 0;
         p.outroCenterBlend = 0;
-        p.outroMorphT = 0;
+        p.prevCenterBlend = 0;
+        p.outroColExitT = 0;
+        p.prevColExitT = 0;
+        p.outroSettleT = 0;
+        p.outroFlattenT = 0;
+        p.prevFlattenT = 0;
+        p.outroSquashY = 1;
+        p.prevSquashY = 1;
+        p.outroHeroHoldSec = 0;
         p.outroNotified = false;
         p.visibleSteps = new Set([stepIndex]);
         drawFrameRef.current();
@@ -2958,8 +2826,16 @@ export const OnboardingColumnStage: React.FC<OnboardingColumnStageProps> = ({
     if (prefersReducedMotion()) {
       p.phase = 'outro_done';
       p.outroDoneSec = OUTRO_HANDOFF_FADE_SEC;
-      p.outroGroundAlpha = 0;
-      p.outroMorphT = 1;
+      p.outroCushionMix = 1;
+      p.prevCushionMix = 1;
+      p.outroCenterBlend = 1;
+      p.prevCenterBlend = 1;
+      p.outroColExitT = 1;
+      p.prevColExitT = 1;
+      p.outroFlattenT = 1;
+      p.prevFlattenT = 1;
+      p.outroSquashY = 1;
+      p.prevSquashY = 1;
       if (!p.outroNotified) {
         p.outroNotified = true;
         onLaunchLockupReadyRef.current?.();
@@ -2969,53 +2845,30 @@ export const OnboardingColumnStage: React.FC<OnboardingColumnStageProps> = ({
     }
 
     const colPos = columnWorldCenter(p.toStep);
-    const vp = viewportRef.current;
-    const step11Scale = Math.max(0.25, vp.baseScale * (isFinalStep || p.toStep >= maxStep ? 0.88 : 1.0));
-    const baseAnchorX = fullscreen ? vp.stageW * 0.50 : vp.w * 0.50;
-    const contentBoundaryWorldX = fullscreen
-      ? colPos.x + (vp.stageW - baseAnchorX) / step11Scale
-      : colPos.x + CAP_RX + 92;
-
     const lipX = colPos.x + CAP_RX * 0.72;
     const tipX = colPos.x + CAP_RX * 0.96;
-    const touchdownX = colPos.x + OUTRO_TOUCHDOWN_OFFSET_X;
-    const tFallEst = Math.sqrt((2 * OUTRO_DROP_Y) / OUTRO_GRAVITY);
-    const freefallVx = Math.max(420, (touchdownX - tipX) / tFallEst);
-
-    // Compute exact rolling distance required for the Step 11 column to exit cleanly past the
-    // left edge of ANY viewport (including ultrawides) with zero artificial fading.
-    const heroZoom = compact ? OUTRO_HERO_ZOOM_COMPACT : OUTRO_HERO_ZOOM_DESKTOP;
-    const endScale = Math.max(0.25, vp.baseScale * heroZoom);
-    const minWorldTravelPastCol = (vp.w * 0.50) / endScale + CAP_RX + 140;
-    const rollTravel = Math.max(
-      compact ? OUTRO_ROLL_TRAVEL_COMPACT : OUTRO_ROLL_TRAVEL_DESKTOP,
-      minWorldTravelPastCol - OUTRO_TOUCHDOWN_OFFSET_X
-    );
-
-    // Place the sculpted mountain cliff brow inside the remaining content space facing the column,
-    // leaving a crisp chasm on the left and a generous landing plateau for the sphere on the right.
-    const cliffWorldX = Math.min(
-      touchdownX - 72,
-      Math.max(colPos.x + CAP_RX + (compact ? 96 : 142), contentBoundaryWorldX + 18)
-    );
 
     p.outroColX = colPos.x;
     p.outroColY = colPos.y;
     p.outroLipX = lipX;
     p.outroTipX = tipX;
-    p.outroFreefallVx = freefallVx;
-    p.outroGroundY = colPos.y + OUTRO_DROP_Y;
-    p.outroTouchdownX = touchdownX;
-    p.outroRestX = touchdownX + rollTravel;
-    p.outroGroundLeftWorldX = cliffWorldX;
-    p.outroGroundExpand = 0;
+    p.outroFreefallVx = 445;
     p.outroElapsed = 0;
-    p.outroGroundAlpha = 0;
-    p.outroGroundRisePx = compact ? 95 : 145;
-    p.outroGroundDropPx = 0;
+    p.outroFallSec = 0;
+    p.outroCushionMix = 0;
+    p.prevCushionMix = 0;
+    p.outroBrakeNorm = 0;
+    p.prevBrakeNorm = 0;
     p.outroCenterBlend = 0;
-    p.outroMorphT = 0;
-    p.outroPoiseSec = 0;
+    p.prevCenterBlend = 0;
+    p.outroColExitT = 0;
+    p.prevColExitT = 0;
+    p.outroSettleT = 0;
+    p.outroFlattenT = 0;
+    p.prevFlattenT = 0;
+    p.outroSquashY = 1;
+    p.prevSquashY = 1;
+    p.outroHeroHoldSec = 0;
     p.outroDoneSec = 0;
     p.outroNotified = false;
     p.leanHoldSec = 0;
@@ -3026,7 +2879,7 @@ export const OnboardingColumnStage: React.FC<OnboardingColumnStageProps> = ({
     p.visibleSteps = new Set([p.toStep]);
     p.phase = 'outro_roll';
     startLoop();
-  }, [isLaunching, isAuthStage, isFinalStep, maxStep, stepIndex]);
+  }, [compact, isLaunching, isAuthStage, isFinalStep, maxStep, stepIndex]);
 
   return (
     <div

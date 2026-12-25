@@ -1789,8 +1789,8 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
             setAtriumPersistDeferred(true);
           }
 
-          // 3. Run real pre-warming concurrently with the calm, continuous ball-to-logo finale
-          const minBeatMs = isReducedMotion ? 160 : 7800;
+          // 3. Run real pre-warming concurrently with the Option B Thermal Cushion Arrest finale
+          const minBeatMs = isReducedMotion ? 160 : 7350;
           const warmPipeline = Promise.all([
             preloadDashboardDestination('home', activeCategory),
             loadCategoryGuidePack(activeCategory).catch(() => undefined),
@@ -2765,12 +2765,12 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
         }}
       />
 
-      {/* Shared WebGL Thermal Gradient Backdrop — parts & evaporates smoothly inside the shader into #FAF9F7 */}
+      {/* Shared WebGL Thermal Gradient Backdrop — parts on login exit, returns softly in reverse for the finale */}
       <div
         aria-hidden="true"
         className="pointer-events-none absolute inset-0 z-0"
         style={{
-          opacity: isThermalPaused ? 0 : 1,
+          opacity: isThermalPaused && !isLaunchingToDashboard ? 0 : 1,
           transition: isReducedMotion || isAuthStage
             ? 'none'
             : 'opacity 420ms ease-out',
@@ -2781,9 +2781,12 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
           variant="light"
           dir="ltr"
           exiting={!isAuthStage}
-          paused={isThermalPaused}
+          returning={isLaunchingToDashboard}
+          returnTargetExit={0.0}
+          calmChroma={launchLockupReady ? 1 : 0}
+          paused={isThermalPaused && !isLaunchingToDashboard}
           onExitComplete={() => {
-            if (!isAuthStage) setIsThermalPaused(true);
+            if (!isAuthStage && !isLaunchingToDashboard) setIsThermalPaused(true);
           }}
         />
       </div>
@@ -4670,6 +4673,7 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
       <AtriumLaunchLoader
         isOpen={showLaunchLoader}
         revealed={launchLockupReady}
+        handoffMode="aperture_blossom"
         variant="light"
         language={language}
         workspaceName={workspaceName.trim()}

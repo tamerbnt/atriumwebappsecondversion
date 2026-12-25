@@ -9,6 +9,12 @@ export interface ThermalGradientCanvasProps {
   exiting?: boolean;
   /** Fires once the shader exit reaches pure #FAF9F7 so host can safely pause WebGL */
   onExitComplete?: () => void;
+  /** Smoothly brings the studio corner washes back in reverse for the finale full-circle reveal */
+  returning?: boolean;
+  /** Settled exit level while returning (0 = full lush silk drapes, higher = lighter wash) */
+  returnTargetExit?: number;
+  /** 0..1 perceptual OKLab chroma softening so the #CF5A2E diamond holds crisp figure-ground contrast */
+  calmChroma?: number;
   className?: string;
 }
 
@@ -137,6 +143,8 @@ uniform float u_flow;      // 0.0 = auth studio framing, 1.0 = quieter onboardin
 uniform float u_light;     // 0.0 = dark garnet, 1.0 = pure white minimalist sanctuary
 uniform float u_rtl;       // 0.0 = ltr, 1.0 = rtl
 uniform float u_exit;      // 0.0 = settled studio backdrop, 1.0 = dissolved into #FAF9F7
+uniform float u_calm;      // 0.0 = login saturation, 1.0 = softened finale chroma & wider center
+uniform float u_returnLag; // subtle lead-lag offset so BL leads and TR breathes in gracefully behind
 uniform sampler2D u_grain; // Native 1:1 256×256 warm analog grain + ceramic micro-flecks
 
 // Precomputed OKLab palette stops (exact ball & column DNA)
@@ -171,23 +179,17 @@ float vnoise(vec2 p) {
   );
 }
 
-// Two-stage fluid studio domain warp — creates silky draped S-curves & organic bays (zero stiff ovals, zero waves)
-vec2 organicWarp(vec2 p) {
-  // Broad directional flow shear for sweeping asymmetric silhouettes
-  vec2 s = vec2(
-    sin(p.y * 1.65 + 0.5) * 0.085,
-    cos(p.x * 1.15 - 0.3) * 0.065
-  );
+// Single-stage laminar domain warp — long tensioned poured-silk sweeps with zero wiggly ripples
+vec2 silkWarp(vec2 p) {
   vec2 q = vec2(
-    vnoise(p * 0.92 + s + vec2(2.3, 4.7)) - 0.5,
-    vnoise(p * 0.92 + s + vec2(6.8, 1.9)) - 0.5
+    vnoise(p * 0.68 + vec2(1.7, 3.9)) - 0.5,
+    vnoise(p * 0.68 + vec2(5.4, 1.3)) - 0.5
   );
-  // Secondary velvety curl distortion for smooth poured-ceramic folds
-  vec2 r = vec2(
-    vnoise(p * 1.72 + q * 1.25 + vec2(8.4, 3.1)) - 0.5,
-    vnoise(p * 1.72 + q * 1.25 + vec2(3.5, 9.2)) - 0.5
+  vec2 shear = vec2(
+    sin(p.y * 1.15 + q.y * 0.9) * 0.068,
+    -sin(p.x * 0.92 + q.x * 0.8) * 0.052
   );
-  return s + q * 0.34 + r * 0.115;
+  return shear + q * 0.145;
 }
 
 vec3 oklabToSrgb(vec3 lab) {
@@ -218,13 +220,66 @@ vec3 sampleRampLab(float t) {
   return lab;
 }
 
-// Smooth rotated elliptical studio wash
+// Smooth rotated elliptical field
 float softLobe(vec2 p, vec2 center, vec2 radii, float angle, float softness) {
   vec2 d = p - center;
   float ca = cos(angle);
   float sa = sin(angle);
   vec2 r = vec2(d.x * ca - d.y * sa, d.x * sa + d.y * ca) / max(radii, vec2(0.001));
   return exp(-dot(r, r) * softness);
+}
+
+// Sculpted continuous silk crescent hugging a corner with zero peanut lumps or scalloped seams.
+// Returns (density, rimHeat) where rimHeat traces the soft leading cream-peach shoulder.
+vec2 cornerSilk(vec2 p, vec2 cornerSign, float aspect, float tideEx, float weight, float calmZoom) {
+  // Flip into a canonical bottom-left quadrant space for both corners
+  vec2 q = vec2(p.x * cornerSign.x, p.y * cornerSign.y);
+
+  // Pull smoothly inward from beyond the physical corner as tideEx drops 1.0 -> 0.0
+  float pull = tideEx * 0.56 + calmZoom * 0.095;
+  vec2 c = q - vec2(-0.52 * aspect - pull * aspect, -0.54 - pull * 0.58);
+
+  // Gentle aspect-normalized coordinate so ultra-wide and standard desktops share the exact curve
+  float normX = mix(1.0, aspect / 1.55, 0.52);
+  vec2 s = vec2(c.x / max(0.62, normX), c.y);
+
+  // Curved silk arc contour — bows gracefully inward along the diagonal like tensioned satin
+  float angle = 0.56;
+  float ca = cos(angle);
+  float sa = sin(angle);
+  vec2 rot = vec2(s.x * ca - s.y * sa, s.x * sa + s.y * ca);
+
+  // Subtle quadratic bow turns straight lines into one continuous fluid sweep
+  rot.y -= rot.x * rot.x * 0.28;
+  // Taper softly toward the upper-left and lower-right tips for an architectural teardrop sweep
+  vec2 radii = vec2(1.04, 0.68);
+  float d = length(rot / radii);
+
+  // Primary monolithic velvet mass: smooth bell curve with rich deep core and long silky tail
+  float body = exp(-d * d * 2.05) * weight;
+
+  // Sculpted inner crescent fold — adds liquid depth along the curved edge without forming a lump
+  float foldDist = (d - 0.58) / 0.34;
+  float fold = exp(-foldDist * foldDist) * 0.24 * weight * smoothstep(-0.35, 0.55, rot.x + 0.15);
+
+  // Deep oxblood corner anchor kissing the true screen corner
+  float core = softLobe(
+    s,
+    vec2(0.02, 0.0),
+    vec2(0.76, 0.66),
+    0.48,
+    2.45
+  ) * weight;
+
+  float u1 = 1.0 - clamp(body * 0.96, 0.0, 1.0);
+  float u2 = 1.0 - clamp(fold, 0.0, 1.0);
+  float u3 = 1.0 - clamp(core * 0.72, 0.0, 1.0);
+  float density = 1.0 - u1 * u2 * u3;
+
+  // Soft luminous leading silk shoulder for the liquid arrival wave
+  float wb = (d - 0.76) / 0.22;
+  float waveBand = exp(-(wb * wb)) * smoothstep(0.08, 0.72, density);
+  return vec2(clamp(density, 0.0, 1.0), waveBand);
 }
 
 // Exact Canvas/Photoshop Overlay & Soft-Light formulas matching OnboardingColumnStage
@@ -247,139 +302,80 @@ void main() {
   float aspect = max(u_res.x / max(u_res.y, 1.0), 0.5);
   vec2 p = vec2((uv.x - 0.5) * aspect, uv.y - 0.5);
   float ex = clamp(u_exit, 0.0, 1.0);
-  float partOut = ex * 0.38;
+  float lag = clamp(u_returnLag, 0.0, 1.0);
+  float exBl = ex;
+  float exTr = clamp(ex + lag * 0.22, 0.0, 1.0);
+  float calm = clamp(u_calm, 0.0, 1.0);
 
-  // Sculpted organic coordinates — lush, sweeping, fluid poured-ceramic contours
-  vec2 warp = organicWarp(p * 1.02);
+  // Calm laminar poured-silk distortion — single continuous graceful flow (zero wiggly noise)
+  vec2 warp = silkWarp(p * 1.05 + vec2(ex * -0.18, ex * 0.12));
   vec2 wp = p + warp;
 
   // -------------------------------------------------------------------------
-  // FLUID MONOLITHIC CORNER FORMS (single-lamp lighting matching ball & columns)
+  // TWO SCULPTED DIAGONAL SILK CRESCENTS (clean pure alabaster channel between)
   // -------------------------------------------------------------------------
+  float flowCalm = mix(1.0, 0.62, u_flow);
 
-  // Bottom-Left Hero Sweep: fuller oxblood-to-vermilion drape curving gracefully
-  // up the left wing and trailing smoothly along the bottom edge
-  float blApex = softLobe(
-    wp,
-    vec2(-0.50 * aspect - partOut * aspect, -0.46 - partOut * 0.4),
-    vec2(0.84 * (0.72 + 0.28 * aspect / 1.5), 0.72),
-    0.46,
-    1.28
-  );
-  float blShoulder = softLobe(
-    wp,
-    vec2(-0.47 * aspect - partOut * aspect, -0.02 - partOut * 0.22),
-    vec2(0.48, 0.76),
-    -0.38,
-    1.85
-  );
-  float blTail = softLobe(
-    wp,
-    vec2(-0.18 * aspect - partOut * aspect, -0.52 - partOut * 0.35),
-    vec2(0.56, 0.32),
-    0.18,
-    2.15
-  );
+  // Bottom-Left Hero Crescent (richer anchor wrapping the bottom-left corner)
+  vec2 bl = cornerSilk(wp, vec2(1.0, 1.0), aspect, exBl, 1.08 * flowCalm, calm);
 
-  // Top-Right Counterbalance: sweeping asymmetric drape hugging the upper-right
-  // curve and trailing delicately leftward along the top edge
-  float trApex = softLobe(
-    wp,
-    vec2(0.50 * aspect + partOut * aspect, 0.48 + partOut * 0.4),
-    vec2(0.76 * (0.72 + 0.28 * aspect / 1.5), 0.62),
-    0.42,
-    1.46
-  );
-  float trShoulder = softLobe(
-    wp,
-    vec2(0.48 * aspect + partOut * aspect, 0.06 + partOut * 0.20),
-    vec2(0.42, 0.68),
-    -0.34,
-    2.0
-  );
-  float trTail = softLobe(
-    wp,
-    vec2(0.18 * aspect + partOut * aspect, 0.54 + partOut * 0.35),
-    vec2(0.54, 0.28),
-    0.14,
-    2.25
-  );
+  // Top-Right Asymmetric Counterbalance (slightly slimmer, poised echo trailing BL during return)
+  vec2 tr = cornerSilk(wp, vec2(-1.0, -1.0), aspect, exTr, 0.90 * flowCalm, calm);
 
-  // Soft porcelain-peach atmospheric breaths framing opposite corners cleanly
-  float tlWhisper = softLobe(
-    wp,
-    vec2(-0.56 * aspect - partOut * 0.4, 0.56 + partOut * 0.35),
-    vec2(0.58, 0.48),
-    -0.28,
-    2.0
-  );
-  float brWhisper = softLobe(
-    wp,
-    vec2(0.58 * aspect + partOut * 0.4, -0.56 - partOut * 0.35),
-    vec2(0.62, 0.50),
-    -0.24,
-    1.95
-  );
+  // Smooth max-union keeps both drapes crisp and distinct across the diagonal sanctuary
+  float combined = clamp(max(bl.x, tr.x), 0.0, 1.0);
+  float arrivalRim = max(bl.y, tr.y) * lag * (1.0 - ex * 0.85);
 
-  // Studio key-lamp directional highlight (lower front-right lamp kissing inward curved shoulder)
-  float blKeyLight = softLobe(
-    wp,
-    vec2(-0.24 * aspect - partOut * aspect, -0.20 - partOut * 0.22),
-    vec2(0.44, 0.42),
-    0.46,
-    2.05
-  );
-  float trKeyLight = softLobe(
-    wp,
-    vec2(0.27 * aspect + partOut * aspect, 0.25 + partOut * 0.22),
-    vec2(0.38, 0.36),
-    0.34,
-    2.25
-  );
-
-  float flowCalm = mix(1.0, 0.58, u_flow);
-
-  // Smooth probabilistic union (velvety liquid layering, zero hard ridges)
-  float blBase = 1.0 - (1.0 - clamp(blApex * 1.12, 0.0, 1.0)) * (1.0 - clamp(blShoulder * 0.56, 0.0, 1.0));
-  float bl = 1.0 - (1.0 - blBase) * (1.0 - clamp(blTail * 0.42, 0.0, 1.0));
-
-  float trBase = 1.0 - (1.0 - clamp(trApex * 0.98, 0.0, 1.0)) * (1.0 - clamp(trShoulder * 0.48, 0.0, 1.0));
-  float tr = 1.0 - (1.0 - trBase) * (1.0 - clamp(trTail * 0.36, 0.0, 1.0));
-
-  float whispers = max(tlWhisper * 0.36, brWhisper * 0.40);
-
-  float combined = clamp(max(max(bl, tr), whispers) * flowCalm, 0.0, 1.0);
-
-  // Keep deep oxblood shadow rich & sculpted inside the corner while midtones glide outward seamlessly
-  float shapeExp = mix(1.05, 1.13, u_light);
+  // Gentle power shaping preserves deep oxblood velvet in corners and luminous peach feathering outward
+  float shapeExp = mix(1.06, 1.18, u_light);
   float shaped = combined > 0.0001 ? pow(combined, shapeExp) : 0.0;
 
-  // Smooth dissolve erosion during Auth -> Onboarding exit
-  float erode = smoothstep(ex * 0.62, 1.0, shaped);
-  shaped = mix(shaped, erode * (1.0 - ex * 0.98), ex);
+  // Smooth dissolve erosion only on exit/return edge (vanishes completely to full rich silk at ex == 0!)
+  float erode = smoothstep(ex * 0.54, 1.0, shaped);
+  shaped = mix(shaped, erode * (1.0 - ex * 0.98), smoothstep(0.0, 0.92, ex));
 
-  // Perceptually smooth OKLab ramp using exact ball & column studio vermilion colors
+  // Perceptually smooth OKLab ramp using exact ball & column studio vermilion DNA
   vec3 lab = sampleRampLab(shaped);
 
-  // Subtle coral bounce reflection inside mid-shadow transition (exact ball underside bounce physics)
-  float bounceBand = smoothstep(0.40, 0.72, shaped) * (1.0 - smoothstep(0.84, 1.0, shaped)) * (1.0 - ex);
-  lab = mix(lab, u_bounce, bounceBand * mix(0.24, 0.17, u_light));
+  // Warm coral bounce reflection inside the mid-tone sweep (exact ball underside bounce physics)
+  float bounceBand = smoothstep(0.36, 0.68, shaped) * (1.0 - smoothstep(0.84, 1.0, shaped)) * (1.0 - ex * 0.85);
+  lab = mix(lab, u_bounce, bounceBand * mix(0.24, 0.19, u_light));
 
-  // Soft cream-peach directional key light sheen along lit inward face (zero yellow)
-  float keyField = clamp(max(blKeyLight * 0.88, trKeyLight * 0.68) * flowCalm, 0.0, 1.0);
-  float keyMask = keyField * smoothstep(0.22, 0.64, shaped) * (1.0 - smoothstep(0.82, 1.0, shaped)) * (1.0 - ex);
-  lab = mix(lab, u_keyLamp, clamp(keyMask * mix(0.32, 0.38, u_light), 0.0, 0.44));
+  // Directional studio key-lamp sheen kissing the inward curved face of each crescent
+  float blKey = softLobe(
+    wp,
+    vec2(-0.22 * aspect - exBl * 0.34 * aspect, -0.18 - exBl * 0.24),
+    vec2(0.54, 0.42),
+    0.54,
+    2.15
+  );
+  float trKey = softLobe(
+    wp,
+    vec2(0.24 * aspect + exTr * 0.34 * aspect, 0.22 + exTr * 0.24),
+    vec2(0.46, 0.36),
+    0.48,
+    2.30
+  );
+  float keyField = clamp(max(blKey * 0.92, trKey * 0.72) * flowCalm, 0.0, 1.0);
+  float keyMask = keyField * smoothstep(0.20, 0.62, shaped) * (1.0 - smoothstep(0.82, 1.0, shaped)) * (1.0 - ex * 0.85);
+  lab = mix(lab, u_keyLamp, clamp(keyMask * mix(0.30, 0.40, u_light), 0.0, 0.46));
+
+  // Delicate luminous cream-peach wave crest leading the advancing drapes during the liquid return
+  lab = mix(lab, u_keyLamp, clamp(arrivalRim * 0.42, 0.0, 0.38));
+
+  // Refined OKLab chroma relaxation (~16%) on the held finale so #CF5A2E diamond holds crisp figure-ground contrast
+  lab.yz *= mix(1.0, 0.84, calm * u_light);
 
   vec3 col = oklabToSrgb(lab);
 
-  // Organic spotless #FFFFFF sanctuary protecting the centered Login & Sign-up column
-  // Tighter horizontally so fluid vermilion silk sweeps closer along the left & right wings
-  vec2 sanctuaryScale = mix(vec2(1.26, 1.06), vec2(1.06, 1.08), u_flow);
-  vec2 sanctuaryP = (p + warp * 0.24) * sanctuaryScale;
+  // Pure luminous diagonal #FFFFFF sanctuary protecting the centered mark & Auth column
+  vec2 sanctuaryScale = mix(vec2(1.18, 1.02), vec2(1.04, 1.04), u_flow);
+  vec2 sanctuaryP = (p + warp * 0.18) * sanctuaryScale;
   float sanctuaryDist = length(sanctuaryP);
+  float calmExpand = calm * 0.085;
   float sanctuaryMask = smoothstep(
-    mix(0.28, 0.32, u_light),
-    mix(0.76, 0.80, u_light),
+    mix(0.30, 0.34, u_light) + calmExpand,
+    mix(0.78, 0.84, u_light) + calmExpand,
     sanctuaryDist
   );
 
@@ -397,30 +393,25 @@ void main() {
   vec4 grainSample = texture2D(u_grain, gl_FragCoord.xy / 256.0);
   vec3 grainRgb = grainSample.rgb;
 
-  // Strength mask: full rich tactile texture inside colored vermilion/oxblood body, exact 0.0 on white center
   float inkStrength = shaped * sanctuaryMask * (1.0 - ex);
   float shadowZone = smoothstep(0.16, 0.72, inkStrength);
   float litZone = smoothstep(0.12, 0.48, inkStrength) * (1.0 - smoothstep(0.82, 1.0, inkStrength) * 0.42);
-  // Subtle fade-in even on delicate peach transitions so zero plastic banding ever appears
-  float fineZone = smoothstep(0.025, 0.22, inkStrength);
+  float fineZone = smoothstep(0.02, 0.20, inkStrength);
 
-  // Overlay grain (matches column shaft overlay @ 0.26)
   vec3 overCol = blendOverlay(col, grainRgb);
   col = mix(col, overCol, clamp(shadowZone * 0.24 + fineZone * 0.05, 0.0, 0.28));
 
-  // Soft-light warm film grain boosted on the lit coral-vermilion transition (matches column lit side @ 0.32)
   vec3 softCol = blendSoftLight(col, grainRgb);
   col = mix(col, softCol, clamp(litZone * 0.30, 0.0, 0.32));
 
-  // Sparse ceramic micro-flecks (matches ball matte mineral stipple) strictly inside solid color regions
-  float fleckDelta = (grainSample.a - 0.502) * 2.0; // -1 dark mineral speck, +1 warm cream speck
+  float fleckDelta = (grainSample.a - 0.502) * 2.0;
   float fleckMask = smoothstep(0.32, 0.76, inkStrength) * step(0.18, abs(fleckDelta));
   vec3 darkSpeck = vec3(52.0 / 255.0, 0.0, 0.0);
   vec3 lightSpeck = vec3(255.0 / 255.0, 224.0 / 255.0, 206.0 / 255.0);
   col = mix(col, fleckDelta > 0.0 ? lightSpeck : darkSpeck, fleckMask * abs(fleckDelta) * 0.12);
 
   // Crisp convergence to #FAF9F7 at u_exit == 1.0
-  col = mix(col, galleryBase, smoothstep(0.50, 1.0, ex) * u_light);
+  col = mix(col, galleryBase, smoothstep(0.55, 1.0, ex) * u_light);
 
   gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
 }
@@ -448,6 +439,9 @@ export const ThermalGradientCanvas: React.FC<ThermalGradientCanvasProps> = ({
   dir,
   paused = false,
   exiting = false,
+  returning = false,
+  returnTargetExit = 0.0,
+  calmChroma = 0,
   onExitComplete,
   className = '',
 }) => {
@@ -456,15 +450,24 @@ export const ThermalGradientCanvas: React.FC<ThermalGradientCanvasProps> = ({
   const onExitCompleteRef = useRef(onExitComplete);
   onExitCompleteRef.current = onExitComplete;
   const initialLight = variant === 'light' ? 1 : 0;
+  const clampedReturnTarget = Math.max(0, Math.min(1, returnTargetExit));
+  const clampedCalmTarget = Math.max(0, Math.min(1, calmChroma));
   const stateRef = useRef({
     stageMode,
     variant,
     dir,
     paused,
     exiting,
-    exitElapsedSec: exiting ? 2.0 : 0,
-    exitMix: exiting ? 1 : 0,
-    exitNotified: exiting,
+    returning,
+    returnTargetExit: clampedReturnTarget,
+    returnStartExit: exiting ? 1 : 0,
+    returnElapsedSec: 0,
+    returnLag: 0,
+    exitElapsedSec: exiting && !returning ? 2.0 : 0,
+    exitMix: returning ? clampedReturnTarget : exiting ? 1 : 0,
+    exitNotified: exiting && !returning,
+    currentCalm: clampedCalmTarget,
+    targetCalm: clampedCalmTarget,
     currentFlow: stageMode === 'flow' ? 1 : 0,
     targetFlow: stageMode === 'flow' ? 1 : 0,
     currentLight: initialLight,
@@ -474,12 +477,30 @@ export const ThermalGradientCanvas: React.FC<ThermalGradientCanvasProps> = ({
   useEffect(() => {
     const s = stateRef.current;
     const wasExiting = s.exiting;
+    const wasReturning = s.returning;
     s.stageMode = stageMode;
     s.variant = variant;
     s.dir = dir;
     s.paused = paused;
     s.exiting = exiting;
-    if (exiting !== wasExiting) {
+    s.returning = returning;
+    s.returnTargetExit = Math.max(0, Math.min(1, returnTargetExit));
+    s.targetCalm = Math.max(0, Math.min(1, calmChroma));
+
+    if (returning && !wasReturning) {
+      // Preserve current exitMix (1.0 when re-awakening from Onboarding) so drapes sweep straight back in!
+      s.returnStartExit = Math.max(s.returnTargetExit, s.exitMix);
+      s.returnElapsedSec = 0;
+      s.returnLag = 0;
+      s.exitNotified = false;
+    } else if (!returning && wasReturning) {
+      s.returnLag = 0;
+      if (exiting) {
+        s.exitElapsedSec = 0;
+        s.exitMix = 0;
+        s.exitNotified = false;
+      }
+    } else if (!returning && exiting !== wasExiting) {
       s.exitElapsedSec = 0;
       s.exitMix = 0;
       s.exitNotified = false;
@@ -487,7 +508,7 @@ export const ThermalGradientCanvas: React.FC<ThermalGradientCanvasProps> = ({
     s.targetFlow = stageMode === 'flow' ? 1 : 0;
     s.targetLight = variant === 'light' ? 1 : 0;
     startOrSyncRef.current?.();
-  }, [stageMode, variant, dir, paused, exiting]);
+  }, [stageMode, variant, dir, paused, exiting, returning, returnTargetExit, calmChroma]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -566,6 +587,8 @@ export const ThermalGradientCanvas: React.FC<ThermalGradientCanvasProps> = ({
     const uLight = gl.getUniformLocation(program, 'u_light');
     const uRtl = gl.getUniformLocation(program, 'u_rtl');
     const uExit = gl.getUniformLocation(program, 'u_exit');
+    const uCalm = gl.getUniformLocation(program, 'u_calm');
+    const uReturnLag = gl.getUniformLocation(program, 'u_returnLag');
     const uKeyLamp = gl.getUniformLocation(program, 'u_keyLamp');
     const uBounce = gl.getUniformLocation(program, 'u_bounce');
 
@@ -662,6 +685,8 @@ export const ThermalGradientCanvas: React.FC<ThermalGradientCanvasProps> = ({
       gl.uniform1f(uLight, s.currentLight);
       gl.uniform1f(uRtl, rtl ? 1.0 : 0.0);
       gl.uniform1f(uExit, s.exitMix);
+      gl.uniform1f(uCalm, s.currentCalm);
+      gl.uniform1f(uReturnLag, s.returnLag);
       gl.drawArrays(gl.TRIANGLES, 0, 6);
     };
 
@@ -684,7 +709,25 @@ export const ThermalGradientCanvas: React.FC<ThermalGradientCanvasProps> = ({
       lastTickMs = now;
       let needsMoreFrames = false;
 
-      if (s.exiting && s.exitMix < 1) {
+      if (s.returning) {
+        if (s.exitMix > s.returnTargetExit + 0.0005 || s.returnElapsedSec < 2.75) {
+          s.returnElapsedSec += dtSec;
+          // 0.38s poise delay so the ball breaks free & accelerates before warm silk begins flowing inward
+          const raw = Math.max(0, Math.min(1, (s.returnElapsedSec - 0.38) / 2.35));
+          const eased = raw * raw * raw * (raw * (raw * 6 - 15) + 10);
+          s.exitMix =
+            raw >= 1
+              ? s.returnTargetExit
+              : s.returnStartExit + (s.returnTargetExit - s.returnStartExit) * eased;
+          // Silky leading-BL / trailing-TR arc + luminous leading crest that dissolves cleanly at rest
+          s.returnLag = raw <= 0 || raw >= 1 ? 0 : Math.pow(Math.sin(raw * Math.PI), 0.85);
+          needsMoreFrames = raw < 1 || s.exitMix > s.returnTargetExit + 0.0005;
+        } else {
+          s.exitMix = s.returnTargetExit;
+          s.returnLag = 0;
+        }
+      } else if (s.exiting && s.exitMix < 1) {
+        s.returnLag = 0;
         s.exitElapsedSec += dtSec;
         const raw = Math.max(0, Math.min(1, (s.exitElapsedSec - 0.36) / 1.38));
         const eased = raw * raw * raw * (raw * (raw * 6 - 15) + 10);
@@ -696,6 +739,14 @@ export const ThermalGradientCanvas: React.FC<ThermalGradientCanvasProps> = ({
           onExitCompleteRef.current?.();
           return;
         }
+        needsMoreFrames = true;
+      }
+
+      const calmDiff = s.targetCalm - s.currentCalm;
+      if (Math.abs(calmDiff) < 0.002) {
+        s.currentCalm = s.targetCalm;
+      } else {
+        s.currentCalm += calmDiff * 0.08;
         needsMoreFrames = true;
       }
 
@@ -736,7 +787,11 @@ export const ThermalGradientCanvas: React.FC<ThermalGradientCanvasProps> = ({
         stopLoop();
         s.currentFlow = s.targetFlow;
         s.currentLight = s.targetLight;
-        if (s.exiting && s.exitMix < 1) {
+        s.currentCalm = s.targetCalm;
+        s.returnLag = 0;
+        if (s.returning) {
+          s.exitMix = s.returnTargetExit;
+        } else if (s.exiting && s.exitMix < 1) {
           s.exitMix = 1;
           if (!s.exitNotified) {
             s.exitNotified = true;
@@ -752,7 +807,9 @@ export const ThermalGradientCanvas: React.FC<ThermalGradientCanvasProps> = ({
       const needsTransition =
         Math.abs(s.targetFlow - s.currentFlow) >= 0.002 ||
         Math.abs(s.targetLight - s.currentLight) >= 0.002 ||
-        (s.exiting && s.exitMix < 1);
+        Math.abs(s.targetCalm - s.currentCalm) >= 0.002 ||
+        (s.returning && s.exitMix > s.returnTargetExit + 0.0005) ||
+        (!s.returning && s.exiting && s.exitMix < 1);
 
       if (!needsTransition || document.hidden || isCurtainActive()) {
         stopLoop();
