@@ -6643,6 +6643,29 @@ html[data-atr-motion='off'] .atr-setup-cta:focus-visible .atr-setup-cta-arrow-le
   100% { transform: translate3d(0, 116%, 0); }
 }
 
+@keyframes atrium-petal-pulse {
+  0%, 100% { opacity: 1; }
+  36% { opacity: 0.30; }
+  72% { opacity: 1; }
+}
+
+@keyframes atrium-keystone-breath {
+  0%, 100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.84;
+    transform: scale(1.045);
+  }
+}
+
+@keyframes atrium-letter-wave {
+  0%, 100% { opacity: 1; }
+  22% { opacity: 0.36; }
+  48% { opacity: 1; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .stairs-curtain-root {
     display: none !important;

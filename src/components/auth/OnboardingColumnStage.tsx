@@ -16,7 +16,7 @@ export interface OnboardingColumnStageProps {
   pulseKey?: number;
   /** True during final workspace launch */
   isLaunching?: boolean;
-  /** Fired once the real Step 11 ball settles and morphs cleanly into the centered Atrium diamond */
+  /** Fired once the real Step 11 ball exits cleanly so AtriumLaunchLoader reveals the logo */
   onLaunchLockupReady?: () => void;
   /** Compact horizontal banner mode for mobile (< lg) */
   compact?: boolean;
@@ -51,23 +51,17 @@ const AIR_DRAG = 0.06; // subtle aerodynamic drag during freefall
 const FIXED_DT = 1 / 120; // deterministic fixed step for 60Hz/120Hz with half the CPU cost
 const MAX_HOVER_OFFSET_X = 56; // world units: stays firmly grounded inside the flat vermilion cap (CAP_RX = 198)
 
-// Continuous Step 11 -> Option B ("Thermal Cushion Arrest") desktop cinema finale constants
-const OUTRO_CUSHION_START_DY = 540;  // Long pure-gravity freefall (>2 column drops) so the ball genuinely accelerates
-const OUTRO_CUSHION_FULL_DY = 1860;  // Deep silky buoyancy envelope matching the 2.35s liquid silk gradient return
-const OUTRO_FALL_MAX_SEC = 2.75;     // Generous cap so viscous tail finishes luxuriously into suspended stillness
-const OUTRO_SETTLE_SEC = 0.56;       // Calm poised breath of stillness bathed in settled diagonal silk drapes
-const OUTRO_FLATTEN_SEC = 1.38;      // Slow, sculptural directional light-exposure flattening: ceramic -> #CF5A2E diamond
-const OUTRO_HERO_HOLD_SEC = 0.24;    // Serene lock beat on exact flat diamond before aperture blossom handoff
-const OUTRO_HANDOFF_FADE_SEC = 0.28; // Imperceptible overlap under crisp vector SVG diamond
+// Continuous Step 11 -> Locked-Camera Pure Gravity Exit constants
+// Camera holds dead still on Column 11; ball drops cleanly past bottom edge + calm breath,
+// then our signature StairsTransitionCurtain columns wipe down and reveal the Atrium loading state.
+const OUTRO_POST_EXIT_BREATH_SEC = 0.24; // Calm breathing room right after ball clears bottom edge
+const OUTRO_MAX_FALL_WAIT_SEC = 1.15;    // Safety cap on very tall monitors so launch stays crisp
+const OUTRO_POST_NOTIFY_STOP_SEC = 1.05; // Stop stage rAF right after white columns seal viewport
+const OUTRO_HANDOFF_FADE_SEC = 0.08;     // Clean stop settling window
 
-// Hero radii & target official rounded diamond sizes (EXACTLY matched by AtriumLaunchLoader handoffMode="aperture_blossom")
+// Hero resting radii
 const HERO_SPHERE_R_DESKTOP = 58;
 const HERO_SPHERE_R_MOBILE = 32;
-const HERO_DIAMOND_HALF_DESKTOP = 50; // optical area match: sqrt(pi * 58^2 / 3.89) ≈ 52.1px
-const HERO_DIAMOND_HALF_MOBILE = 28;  // optical area match with 32px radius circle
-
-// Exact official Atrium diamond geometry (in 45°-rotated space: cornerR / half = 28 / 80 = 0.35)
-const BRAND_ORANGE_RGB: readonly [number, number, number] = [207, 90, 46]; // #CF5A2E
 const LOCKUP_DESKTOP_OPTICAL_Y = 0.465;
 
 function clamp01(v: number): number {
@@ -86,22 +80,6 @@ function smoothstep(t: number): number {
 function smootherstep(t: number): number {
   const x = clamp01(t);
   return x * x * x * (x * (x * 6 - 15) + 10);
-}
-
-/** Traces a rounded square centered at (0,0) with half-extent h and corner radius cr */
-function traceRoundedSquare(ctx: CanvasRenderingContext2D, h: number, cr: number) {
-  const r = Math.max(0, Math.min(h, cr));
-  ctx.beginPath();
-  ctx.moveTo(-h + r, -h);
-  ctx.lineTo(h - r, -h);
-  ctx.arcTo(h, -h, h, -h + r, r);
-  ctx.lineTo(h, h - r);
-  ctx.arcTo(h, h, h - r, h, r);
-  ctx.lineTo(-h + r, h);
-  ctx.arcTo(-h, h, -h, h - r, r);
-  ctx.lineTo(-h, -h + r);
-  ctx.arcTo(-h, -h, -h + r, -h, r);
-  ctx.closePath();
 }
 
 interface BakedSprites {
@@ -1061,7 +1039,7 @@ export const OnboardingColumnStage: React.FC<OnboardingColumnStageProps> = ({
       }
       const w = Math.max(1, Math.round(rect.width));
       const h = Math.max(1, Math.round(rect.height));
-      const dpr = Math.min(fullscreen ? 1.5 : 2, window.devicePixelRatio || 1);
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
       if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
         canvas.width = Math.round(w * dpr);
         canvas.height = Math.round(h * dpr);
@@ -1073,7 +1051,7 @@ export const OnboardingColumnStage: React.FC<OnboardingColumnStageProps> = ({
       if (!isActiveRef.current) return;
       const ctx = ctxRef.current;
       if (!ctx) return;
-      const dpr = Math.min(fullscreen ? 1.5 : 2, window.devicePixelRatio || 1);
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
       const w = canvas.width / dpr;
       const h = canvas.height / dpr;
       const sprites = buildBakedSprites(dpr);
@@ -1274,38 +1252,29 @@ export const OnboardingColumnStage: React.FC<OnboardingColumnStageProps> = ({
       }
 
       // ------------------------------------------------------------------
-      // 1d. OPTION B — THERMAL CUSHION ARREST:
-      // Graceful departure exit — keep Column 11 anchored to its departure plane (so the crane sweep to
-      // center never drags it back into frame), gently receding up-and-left and dissolving well before settle!
+      // 1d. LOCKED-CAMERA FINALE — Stationary Architectural Column:
+      // Keep Column 11 anchored, solid, and grounded in its resting frame.
+      // Only whisper-soften contrast (1 -> 0.90) after ball clears rim;
+      // the downward-sweeping white Horizon Curtain physically erases it.
       // ------------------------------------------------------------------
-      const handoffFade =
-        p.phase === 'outro_done'
-          ? 1 - clamp01(p.outroDoneSec / OUTRO_HANDOFF_FADE_SEC)
-          : 1;
-      const isPostFallOutro =
-        p.phase === 'outro_settle' ||
-        p.phase === 'outro_flatten' ||
-        p.phase === 'outro_hero_hold' ||
-        p.phase === 'outro_done';
+      const isOutroDone = p.phase === 'outro_done';
+      const handoffFade = isOutroDone ? 0 : 1;
       const colOutroFade = isOutroPhase
-        ? isPostFallOutro
+        ? isOutroDone
           ? 0
-          : 1 - smoothstep(clamp01((rColExitT - 0.14) / 0.86))
+          : lerp(1, 0.90, rColExitT)
         : 1;
-      const colRecedeEase = rColExitT * rColExitT;
-      const colRecedeX = isOutroPhase ? -colRecedeEase * (compact ? 110 : 210) : 0;
-      const colRecedeY = isOutroPhase ? -colRecedeEase * (compact ? 65 : 135) : 0;
-      const colScale = isOutroPhase ? finalScale * (1 - rColExitT * 0.085) : finalScale;
-      const colAnchorX = isOutroPhase ? baseAnchorX : anchorScreenX;
-      const colAnchorY = isOutroPhase ? baseAnchorY : anchorScreenY;
+      const colScale = finalScale;
+      const colAnchorX = baseAnchorX;
+      const colAnchorY = baseAnchorY;
 
       // 2. Render active physical columns (world-space camera motion + graceful recede carries Step 11 cleanly off top-left)
       const sortedVisible = Array.from(p.visibleSteps).sort((a, b) => a - b);
       for (const sIdx of sortedVisible) {
         if (isOutroPhase && colOutroFade <= 0.01) continue;
         const colPos = columnWorldCenter(sIdx);
-        const sx = colAnchorX + (colPos.x - rCamX) * finalScale + colRecedeX;
-        const sy = colAnchorY + (colPos.y - rCamY) * finalScale + colRecedeY;
+        const sx = colAnchorX + (colPos.x - rCamX) * finalScale;
+        const sy = colAnchorY + (colPos.y - rCamY) * finalScale;
         if (isOutroPhase && sx + sprites.colW * 0.5 * colScale < -40) continue;
 
         const distNorm = Math.hypot(
@@ -1388,8 +1357,8 @@ export const OnboardingColumnStage: React.FC<OnboardingColumnStageProps> = ({
         ctx.restore();
       }
 
-      // 3. Draw Sphere with rich dynamic ceramic lighting + returning-gradient cross-lit bounce (outro_fall/settle)
-      //    + directional gallery-exposure flattening into exact flat #CF5A2E diamond (outro_flatten!)
+      // 3. Single unified lightweight Canvas2D hero path
+      //    Strict materiality rule: untouched Column 11 ceramic while on column & tipping over the lip!
       if (p.ballAlpha > 0.01 && handoffFade > 0.004) {
         const drawSphereDynamicLighting = (
           lx: number,
@@ -1467,7 +1436,6 @@ export const OnboardingColumnStage: React.FC<OnboardingColumnStageProps> = ({
         // Helper: cross-lit ambient bounce synced with the returning Login ThermalGradientCanvas
         const drawAmbientReturnBounce = (cx: number, cy: number, rad: number, mix: number) => {
           if (mix <= 0.01 || rad <= 2) return;
-          // Bottom-left warm vermilion kiss reflecting the returning bottom-left drape
           const blGrad = ctx.createRadialGradient(
             cx - rad * 0.62,
             cy + rad * 0.58,
@@ -1476,13 +1444,12 @@ export const OnboardingColumnStage: React.FC<OnboardingColumnStageProps> = ({
             cy + rad * 0.42,
             rad * 0.96
           );
-          blGrad.addColorStop(0, `rgba(255, 86, 42, ${(0.28 * mix).toFixed(3)})`);
-          blGrad.addColorStop(0.5, `rgba(255, 62, 16, ${(0.10 * mix).toFixed(3)})`);
+          blGrad.addColorStop(0, `rgba(255, 86, 42, ${(0.24 * mix).toFixed(3)})`);
+          blGrad.addColorStop(0.5, `rgba(255, 62, 16, ${(0.09 * mix).toFixed(3)})`);
           blGrad.addColorStop(1, 'rgba(255, 62, 16, 0)');
           ctx.fillStyle = blGrad;
           ctx.fillRect(cx - rad, cy - rad, rad * 2, rad * 2);
 
-          // Top-right delicate peach light wrap reflecting the returning top-right counterbalance
           const trGrad = ctx.createRadialGradient(
             cx + rad * 0.64,
             cy - rad * 0.58,
@@ -1491,8 +1458,8 @@ export const OnboardingColumnStage: React.FC<OnboardingColumnStageProps> = ({
             cy - rad * 0.40,
             rad * 0.88
           );
-          trGrad.addColorStop(0, `rgba(255, 224, 200, ${(0.30 * mix).toFixed(3)})`);
-          trGrad.addColorStop(0.48, `rgba(255, 198, 168, ${(0.12 * mix).toFixed(3)})`);
+          trGrad.addColorStop(0, `rgba(255, 224, 200, ${(0.24 * mix).toFixed(3)})`);
+          trGrad.addColorStop(0.48, `rgba(255, 198, 168, ${(0.10 * mix).toFixed(3)})`);
           trGrad.addColorStop(1, 'rgba(255, 198, 168, 0)');
           ctx.fillStyle = trGrad;
           ctx.fillRect(cx - rad, cy - rad, rad * 2, rad * 2);
@@ -1511,179 +1478,46 @@ export const OnboardingColumnStage: React.FC<OnboardingColumnStageProps> = ({
           p.phase === 'outro_done';
 
         const ballVisualScale = finalScale * Math.min(1, p.ballScale);
-        // Pure real-world coordinates projected through the continuous crane camera (ZERO fake Bézier override!)
         let sphereCenterX = anchorScreenX + (rBx - rCamX) * finalScale;
         let sphereCenterY = anchorScreenY + (rBy - rCamY) * finalScale + 10 * finalScale - BALL_R * ballVisualScale;
         let rDraw = BALL_R * ballVisualScale;
 
-        // Whisper-soft displaced thermal updraft cushion directly beneath the falling sphere while braking
-        if (p.phase === 'outro_fall' && rCushionMix > 0.04 && rBrakeNorm > 0.02) {
-          const haloAlpha = clamp01(rCushionMix * rBrakeNorm * 0.44);
-          if (haloAlpha > 0.012) {
-            const cushionW = rDraw * (2.35 + rBrakeNorm * 0.95);
-            const cushionH = rDraw * (0.90 + rBrakeNorm * 0.28);
-            const cushionY = sphereCenterY + rDraw * 0.92;
-            ctx.save();
-            ctx.translate(sphereCenterX, cushionY);
-            ctx.scale(1, cushionH / cushionW);
-            const cGrad = ctx.createRadialGradient(0, 0, cushionW * 0.06, 0, 0, cushionW);
-            cGrad.addColorStop(0.0, `rgba(255, 118, 66, ${(haloAlpha * 0.72).toFixed(3)})`);
-            cGrad.addColorStop(0.45, `rgba(255, 198, 168, ${(haloAlpha * 0.36).toFixed(3)})`);
-            cGrad.addColorStop(1.0, 'rgba(255, 224, 200, 0)');
-            ctx.fillStyle = cGrad;
-            ctx.fillRect(-cushionW, -cushionW, cushionW * 2, cushionW * 2);
-            ctx.restore();
-          }
-        }
-
         if (isFlattenOrDone) {
-          // Subtle final lock onto exact optical center (typically < 1px spring residual)
-          const lockEase = smootherstep(clamp01(rFlattenT / 0.16));
-          sphereCenterX = lerp(sphereCenterX, w * 0.50, lockEase);
-          sphereCenterY = lerp(sphereCenterY, targetOpticalY, lockEase);
-          const startR = lerp(rDraw, heroRTargetPx, lockEase);
+          // Clean Restraint Cut: sphere stays pure matte vermilion ceramic, eases softly downward,
+          // exhales slightly in scale, and dissolves cleanly out into whitespace (zero morph seam)
+          const exitEase = smootherstep(clamp01(rFlattenT));
+          const exitAlpha = clamp01(p.ballAlpha * handoffFade * (1 - exitEase));
+          if (exitAlpha > 0.004) {
+            const centerX = lerp(sphereCenterX, w * 0.50, exitEase * 0.45);
+            const centerY = lerp(sphereCenterY, targetOpticalY + (compact ? 14 : 22), exitEase * 0.55);
+            const exitR = rDraw * lerp(1, 0.90, exitEase);
+            const spriteDraw = sprites.ballSize * (exitR / BALL_R);
 
-          // Slow Photorealistic Studio-Exposure Transformation:
-          // 1) Warm fill light opens the lower shadow pole first
-          // 2) Outer silhouette continuously relaxes from circle -> official 45° rounded #CF5A2E diamond
-          // 3) Specular ceramic dome widens like a diffusing softbox into print-matte terracotta
-          // 4) Fine bevel rim highlight & tactile analog ceramic grain exhale smoothly away
-          const targetDiamondHalf = compact ? HERO_DIAMOND_HALF_MOBILE : HERO_DIAMOND_HALF_DESKTOP;
-          const shapeEase = smootherstep(clamp01((rFlattenT - 0.05) / 0.90));
-          const fillShadowEase = smootherstep(clamp01(rFlattenT / 0.72));
-          const domeLiftEase = smootherstep(clamp01((rFlattenT - 0.08) / 0.86));
-          const grainRemain = 1 - smoothstep(clamp01((rFlattenT - 0.22) / 0.64));
-          const halfSide = lerp(startR, targetDiamondHalf, shapeEase);
-          const cornerR = lerp(startR, targetDiamondHalf * 0.35, shapeEase);
-          const localAngle = Math.PI / 4;
-          const baseAlpha = clamp01(p.ballAlpha * handoffFade);
-
-          // Grounded warm atmospheric gallery shadow behind the transforming mark
-          // (smoothly matches AtriumLaunchLoader's dissolving contact shadow for zero seam!)
-          const shadowAlpha = lerp(0.16, 0.10, shapeEase) * baseAlpha;
-          if (shadowAlpha > 0.008) {
             ctx.save();
-            ctx.translate(sphereCenterX, sphereCenterY + lerp(14, 10, shapeEase) * (halfSide / 50));
-            ctx.scale(1, 0.82);
-            const shR = halfSide * lerp(1.52, 1.38, shapeEase);
-            const shGrad = ctx.createRadialGradient(0, 0, halfSide * 0.12, 0, 0, shR);
-            shGrad.addColorStop(0.0, `rgba(68, 24, 10, ${shadowAlpha.toFixed(3)})`);
-            shGrad.addColorStop(0.48, `rgba(128, 52, 24, ${(shadowAlpha * 0.42).toFixed(3)})`);
-            shGrad.addColorStop(1.0, 'rgba(128, 52, 24, 0)');
-            ctx.fillStyle = shGrad;
-            ctx.fillRect(-shR, -shR, shR * 2, shR * 2);
+            ctx.globalAlpha = exitAlpha;
+            ctx.translate(centerX, centerY);
+            ctx.beginPath();
+            ctx.arc(0, 0, exitR, 0, Math.PI * 2);
+            ctx.clip();
+            ctx.drawImage(
+              sprites.ballLit,
+              -spriteDraw * 0.5,
+              -spriteDraw * 0.5,
+              spriteDraw,
+              spriteDraw
+            );
+            ctx.save();
+            ctx.rotate(rTheta);
+            ctx.drawImage(
+              sprites.ballGrain,
+              -spriteDraw * 0.5,
+              -spriteDraw * 0.5,
+              spriteDraw,
+              spriteDraw
+            );
+            ctx.restore();
             ctx.restore();
           }
-
-          ctx.save();
-          ctx.globalAlpha = baseAlpha;
-          ctx.translate(sphereCenterX, sphereCenterY);
-          ctx.rotate(localAngle);
-          traceRoundedSquare(ctx, halfSide, cornerR);
-          ctx.clip();
-
-          // Layer A: Exact flat official Atrium Orange (#CF5A2E) matte keystone
-          ctx.fillStyle = `rgb(${BRAND_ORANGE_RGB[0]}, ${BRAND_ORANGE_RGB[1]}, ${BRAND_ORANGE_RGB[2]})`;
-          ctx.fillRect(-halfSide - 2, -halfSide - 2, (halfSide + 2) * 2, (halfSide + 2) * 2);
-
-          // Layer B: Residual 3D ceramic dome & lighting smoothly relaxing under dual studio softboxes
-          if (domeLiftEase < 0.996 || grainRemain > 0.01) {
-            const spriteDraw = halfSide * (sprites.ballSize / BALL_R);
-            ctx.save();
-            ctx.rotate(-localAngle);
-
-            if (domeLiftEase < 0.996) {
-              const domeAlpha = 1 - domeLiftEase;
-              ctx.save();
-              ctx.globalAlpha = clamp01(baseAlpha * domeAlpha);
-              ctx.drawImage(
-                sprites.ballLit,
-                -spriteDraw * 0.5,
-                -spriteDraw * 0.5,
-                spriteDraw,
-                spriteDraw
-              );
-              drawSphereDynamicLighting(0, 0, halfSide, 220, domeAlpha, sphereCenterX);
-              drawAmbientReturnBounce(0, 0, halfSide, domeAlpha);
-              ctx.restore();
-
-              // Progressive shadow-pole fill: warm terracotta-coral glaze rises from lower-left first,
-              // softening deep ceramic shadow before the whole surface cools evenly into flat #CF5A2E
-              if (fillShadowEase > 0.01) {
-                const fillGrad = ctx.createRadialGradient(
-                  -halfSide * 0.36,
-                  halfSide * 0.42,
-                  halfSide * 0.08,
-                  -halfSide * 0.08,
-                  halfSide * 0.14,
-                  halfSide * lerp(1.05, 1.95, fillShadowEase)
-                );
-                const fillA = clamp01(fillShadowEase * (1 - domeLiftEase * 0.55) * 0.58);
-                fillGrad.addColorStop(0.0, `rgba(218, 102, 56, ${fillA.toFixed(3)})`);
-                fillGrad.addColorStop(0.58, `rgba(207, 90, 46, ${(fillA * 0.58).toFixed(3)})`);
-                fillGrad.addColorStop(1.0, 'rgba(207, 90, 46, 0)');
-                ctx.fillStyle = fillGrad;
-                ctx.fillRect(-halfSide * 1.6, -halfSide * 1.6, halfSide * 3.2, halfSide * 3.2);
-              }
-            }
-
-            // Unified fine analog ceramic stipple grain stays tactile past the shadow lift, then exhales away
-            if (grainRemain > 0.01) {
-              ctx.save();
-              ctx.globalAlpha = clamp01(baseAlpha * grainRemain * 0.80);
-              ctx.rotate(rTheta);
-              ctx.drawImage(
-                sprites.ballGrain,
-                -spriteDraw * 0.5,
-                -spriteDraw * 0.5,
-                spriteDraw,
-                spriteDraw
-              );
-              ctx.restore();
-            }
-
-            // Broad directional softbox exposure wash gliding gracefully from upper-right across the face
-            const washPeak = Math.sin(clamp01(rFlattenT) * Math.PI);
-            if (washPeak > 0.015) {
-              const sweepR = halfSide * lerp(0.95, 2.15, domeLiftEase);
-              const sweepX = lerp(halfSide * 0.58, -halfSide * 0.08, domeLiftEase);
-              const sweepY = lerp(-halfSide * 0.56, halfSide * 0.06, domeLiftEase);
-              const keyWash = ctx.createRadialGradient(
-                sweepX,
-                sweepY,
-                halfSide * 0.03,
-                sweepX,
-                sweepY,
-                sweepR
-              );
-              keyWash.addColorStop(0.0, `rgba(255, 238, 224, ${(0.26 * washPeak).toFixed(3)})`);
-              keyWash.addColorStop(0.45, `rgba(255, 204, 174, ${(0.14 * washPeak).toFixed(3)})`);
-              keyWash.addColorStop(1.0, 'rgba(255, 204, 174, 0)');
-              ctx.fillStyle = keyWash;
-              ctx.fillRect(-halfSide * 1.6, -halfSide * 1.6, halfSide * 3.2, halfSide * 3.2);
-            }
-
-            ctx.restore();
-
-            // Layer C: Subtle upper-bevel Fresnel edge highlight tracing the freshly formed diamond rim
-            // and melting completely flat so the final handoff stays razor-sharp print matte
-            const rimLife = Math.sin(clamp01((rFlattenT - 0.08) / 0.84) * Math.PI);
-            if (rimLife > 0.02) {
-              ctx.save();
-              const inset = Math.max(0.75, halfSide * 0.022);
-              traceRoundedSquare(ctx, halfSide - inset, Math.max(1, cornerR - inset));
-              const rimGrad = ctx.createLinearGradient(0, -halfSide, 0, halfSide);
-              rimGrad.addColorStop(0.0, `rgba(255, 236, 222, ${(0.34 * rimLife).toFixed(3)})`);
-              rimGrad.addColorStop(0.45, `rgba(255, 210, 184, ${(0.12 * rimLife).toFixed(3)})`);
-              rimGrad.addColorStop(1.0, `rgba(116, 36, 12, ${(0.14 * rimLife).toFixed(3)})`);
-              ctx.strokeStyle = rimGrad;
-              ctx.lineWidth = Math.max(1, 1.9 * (halfSide / 50));
-              ctx.stroke();
-              ctx.restore();
-            }
-          }
-
-          ctx.restore();
         } else {
           const drawBallSize = sprites.ballSize * (rDraw / BALL_R);
           const scaleY = isOutroPhase ? rSquashY : 1;
@@ -1720,6 +1554,7 @@ export const OnboardingColumnStage: React.FC<OnboardingColumnStageProps> = ({
           ctx.arc(0, 0, rDraw, 0, Math.PI * 2);
           ctx.clip();
 
+          // Pure authentic vermilion ceramic sphere throughout fall & poise
           ctx.drawImage(
             sprites.ballLit,
             -drawBallSize * 0.5,
@@ -1737,7 +1572,6 @@ export const OnboardingColumnStage: React.FC<OnboardingColumnStageProps> = ({
           const hAboveSurf = isCushionActive ? Math.max(0, Math.max(surfaceY - rBy, rCushionMix * 220)) : Math.max(0, surfaceY - rBy);
           drawSphereDynamicLighting(0, 0, rDraw, hAboveSurf, 1, sphereCenterX);
 
-          // Cross-lit ambient bounce arrives smoothly inside the sphere as the returning ThermalGradientCanvas cushions it
           if (isCushionActive) {
             const bounceMix = p.phase === 'outro_settle' ? 1 : smoothstep(clamp01(rCushionMix * 1.15));
             drawAmbientReturnBounce(0, 0, rDraw, bounceMix);
@@ -2111,121 +1945,86 @@ export const OnboardingColumnStage: React.FC<OnboardingColumnStageProps> = ({
         p.outroBrakeNorm = 0;
         p.outroCenterBlend = 0;
         p.outroColExitT = 0;
+        p.outroHeroHoldSec = 0; // reused as clean post-exit breathing timer
+        p.outroDoneSec = 0;     // reused as post-notify column-seal timer
         p.outroSquashY = 1;
         p.phase = 'outro_fall';
       }
     } else if (p.phase === 'outro_fall') {
-      // Option B — Real Gravity Freefall into Viscous Thermal Cushion Arrest (ZERO fake Bézier override!)
+      // Locked-camera pure gravity exit — ball stays pure vermilion ceramic and drops cleanly off-screen
       p.outroElapsed += dt;
       p.outroFallSec += dt;
 
       const fallDepth = Math.max(0, p.by - p.outroColY);
-      const cushionTarget = smootherstep(
-        clamp01((fallDepth - OUTRO_CUSHION_START_DY) / (OUTRO_CUSHION_FULL_DY - OUTRO_CUSHION_START_DY))
-      );
-      p.outroCushionMix = Math.max(p.outroCushionMix, cushionTarget);
+      p.outroCushionMix = 0;
+      p.outroCenterBlend = 0;
+      p.outroBrakeNorm = 0;
 
-      // Graceful monotonic departure exit for Column 11: stays rock-solid during breakaway (~0.08s),
-      // lets the ball visibly outrun and drop past it, then glides up-and-left and dissolves by ~0.88s
-      const colExitByTime = clamp01((p.outroFallSec - 0.08) / 0.80);
-      const colExitByDepth = clamp01((fallDepth - 180) / 560);
-      p.outroColExitT = Math.max(p.outroColExitT, smootherstep(Math.max(colExitByTime, colExitByDepth)));
+      // Subtle atmospheric softening only after ball visibly clears the rim (never disappears mid-air)
+      p.outroColExitT = Math.max(p.outroColExitT, smootherstep(clamp01((fallDepth - 140) / 380)));
 
-      // Pure isotropic viscous fluid drag so the ball NEVER hooks or changes direction mid-catch —
-      // it accelerates genuinely along its natural ballistic arc and slows dead straight down that vector!
-      const velSpeed = Math.hypot(p.vx, p.vy);
-      const drag = AIR_DRAG + (2.55 + 0.00028 * velSpeed) * p.outroCushionMix;
-      const ax = -drag * p.vx;
-      const ay = GRAVITY * (1 - p.outroCushionMix) - drag * p.vy;
-
+      // Pure gravity + whisper aerodynamic drag (zero cushion catch, zero bounce, zero reversal)
+      const ax = -AIR_DRAG * p.vx;
+      const ay = GRAVITY - AIR_DRAG * p.vy;
       p.vx += ax * dt;
       p.vy += ay * dt;
-      if (p.vy < 0 && p.outroCushionMix > 0.5) p.vy = 0; // never rebound upward — pure heavy viscous arrest
       p.bx += p.vx * dt;
       p.by += p.vy * dt;
 
-      // Viscous rotational decay preserves heavy ceramic angular momentum into stillness
-      p.omega *= Math.max(0, 1 - (0.08 + 2.0 * p.outroCushionMix) * dt);
+      // Preserve authentic ceramic spin
+      p.omega *= Math.max(0, 1 - 0.05 * dt);
       p.theta += p.omega * dt;
 
-      // Tactile acceleration stretch -> delicate underside cushion compression -> perfect sphere at rest
-      const brakeIntensity = clamp01((-ay) / 2850) * p.outroCushionMix;
-      p.outroBrakeNorm += (brakeIntensity - p.outroBrakeNorm) * Math.min(1, dt * 8);
-      const stretchSpeed = clamp01(p.vy / 1750) * (1 - p.outroCushionMix * 0.82);
-      const targetSquash = 1 + 0.044 * stretchSpeed - 0.026 * p.outroBrakeNorm;
-      p.outroSquashY += (targetSquash - p.outroSquashY) * Math.min(1, dt * 11);
+      // Subtle natural vertical stretch at high fall velocity
+      const velSpeed = Math.hypot(p.vx, p.vy);
+      const stretchSpeed = clamp01(velSpeed / 1500);
+      const targetSquash = 1 + 0.048 * stretchSpeed;
+      p.outroSquashY += (targetSquash - p.outroSquashY) * Math.min(1, dt * 12);
 
-      // Single unified crane anchor sweep matched 1:1 with the camera jib move (zero competing S-wiggle!)
-      p.outroCenterBlend = smootherstep(clamp01((p.outroFallSec - 0.35) / 1.95));
+      // Compute true screen-space top of ball so we wait until it COMPLETELY clears the bottom edge
+      const vp = viewportRef.current;
+      const curScale = Math.max(0.1, vp.baseScale * p.zoom);
+      const ballTopScreenY =
+        vp.anchorScreenY + (p.by - p.camY) * curScale + 10 * curScale - 2 * BALL_R * curScale;
+      const ballClearedBottom = ballTopScreenY > vp.h + 28;
 
-      const speedNow = Math.hypot(p.vx, p.vy);
-      if (
-        (p.outroCushionMix >= 0.96 && speedNow < 24 && p.outroCenterBlend >= 0.98) ||
-        p.outroFallSec >= OUTRO_FALL_MAX_SEC
-      ) {
-        p.vx = 0;
-        p.vy = 0;
-        p.omega = 0;
-        p.outroCushionMix = 1;
-        p.outroCenterBlend = 1;
-        p.outroColExitT = 1;
-        p.outroSettleT = 0;
-        p.phase = 'outro_settle';
-      }
-    } else if (p.phase === 'outro_settle') {
-      // Quiet suspended embrace at dead desktop center while Steadicam follow-through lands softly
-      p.outroElapsed += dt;
-      p.outroCushionMix = 1;
-      p.outroCenterBlend = 1;
-      p.outroColExitT = 1;
-      p.outroBrakeNorm += (0 - p.outroBrakeNorm) * Math.min(1, dt * 8);
-      p.outroSquashY += (1 - p.outroSquashY) * Math.min(1, dt * 14);
-      p.outroSettleT = clamp01(p.outroSettleT + dt / OUTRO_SETTLE_SEC);
-
-      if (p.outroSettleT >= 1) {
-        p.outroSettleT = 1;
-        p.outroBrakeNorm = 0;
-        p.outroSquashY = 1;
-        p.outroFlattenT = 0;
-        p.phase = 'outro_flatten';
-      }
-    } else if (p.phase === 'outro_flatten') {
-      // Directional gallery-exposure flattening from matte ceramic sphere into exact flat #CF5A2E diamond
-      p.outroElapsed += dt;
-      p.outroCushionMix = 1;
-      p.outroCenterBlend = 1;
-      p.outroColExitT = 1;
-      p.outroBrakeNorm = 0;
-      p.outroSquashY = 1;
-      p.outroFlattenT = clamp01(p.outroFlattenT + dt / OUTRO_FLATTEN_SEC);
-
-      if (p.outroFlattenT >= 1) {
-        p.outroFlattenT = 1;
-        p.outroHeroHoldSec = 0;
-        p.phase = 'outro_hero_hold';
-      }
-    } else if (p.phase === 'outro_hero_hold') {
-      p.outroElapsed += dt;
-      p.outroCushionMix = 1;
-      p.outroCenterBlend = 1;
-      p.outroColExitT = 1;
-      p.outroFlattenT = 1;
-      p.outroHeroHoldSec += dt;
-
-      if (p.outroHeroHoldSec >= OUTRO_HERO_HOLD_SEC) {
-        p.outroDoneSec = 0;
-        p.phase = 'outro_done';
-        if (!p.outroNotified) {
+      if (!p.outroNotified) {
+        if (ballClearedBottom) {
+          p.outroHeroHoldSec += dt;
+        }
+        if (
+          p.outroHeroHoldSec >= OUTRO_POST_EXIT_BREATH_SEC ||
+          p.outroFallSec >= OUTRO_MAX_FALL_WAIT_SEC
+        ) {
           p.outroNotified = true;
+          p.outroDoneSec = 0;
           onLaunchLockupReadyRef.current?.();
         }
+      } else {
+        // Let the signature white column curtain finish sealing the viewport before stopping canvas rAF
+        p.outroDoneSec += dt;
+        if (p.outroDoneSec >= OUTRO_POST_NOTIFY_STOP_SEC) {
+          p.outroDoneSec = 0;
+          p.phase = 'outro_done';
+        }
       }
+    } else if (
+      p.phase === 'outro_settle' ||
+      p.phase === 'outro_flatten' ||
+      p.phase === 'outro_hero_hold'
+    ) {
+      // Defensive fast-forward if any external handle ever enters a legacy phase
+      if (!p.outroNotified) {
+        p.outroNotified = true;
+        onLaunchLockupReadyRef.current?.();
+      }
+      p.outroDoneSec = 0;
+      p.phase = 'outro_done';
     } else if (p.phase === 'outro_done') {
       p.outroDoneSec += dt;
-      p.outroCushionMix = 1;
-      p.outroCenterBlend = 1;
+      p.outroCushionMix = 0;
+      p.outroCenterBlend = 0;
       p.outroColExitT = 1;
-      p.outroFlattenT = 1;
     }
 
     // --- 2. Weighted Fluid-Head Cinema Camera Rig ---
@@ -2348,68 +2147,23 @@ export const OnboardingColumnStage: React.FC<OnboardingColumnStageProps> = ({
       camOmega = 6.2;
       camZeta = 0.98;
       zOmega = 4.0;
-    } else if (p.phase === 'outro_roll') {
-      const lipSpan = Math.max(1, p.outroLipX - p.outroColX);
-      const rollFrac = clamp01((p.bx - p.outroColX) / lipSpan);
-      const sm = smoothstep(rollFrac);
-      camTargetX = p.bx + p.vx * (0.08 + 0.14 * sm);
-      camTargetY = p.outroColY + sm * sm * 34;
-      zoomTarget = 0.88 - sm * 0.04;
-      camOmega = 5.4;
-      camZeta = 0.98;
-      zOmega = 3.2;
-      zZeta = 1.0;
-    } else if (p.phase === 'outro_tip') {
-      const tipSpan = Math.max(1, p.outroTipX - p.outroLipX);
-      const tf = clamp01((p.bx - p.outroLipX) / tipSpan);
-      camTargetX = p.bx + p.vx * 0.20 + tf * 42;
-      camTargetY = p.by + 40 + tf * 78 + p.vy * 0.10;
-      zoomTarget = Math.max(0.74, 0.84 - tf * 0.09);
-      camOmega = 6.2;
-      camZeta = 0.96;
-      zOmega = 3.8;
-      zZeta = 1.0;
-    } else if (p.phase === 'outro_fall') {
-      // Three-act desktop crane camera chase:
-      // 1) Slight breakaway lag & gentle pull-back so the fall feels weighty and Column 11 shoots up-left
-      // 2) Sweeping crane catch pushing smoothly into exact desktop hero radius (58px)
-      // 3) Slightly underdamped vertical settle (zeta 0.84) for authentic Steadicam follow-through!
-      const vp = viewportRef.current;
-      const heroRTargetPx = compact ? HERO_SPHERE_R_MOBILE : HERO_SPHERE_R_DESKTOP;
-      const exactHeroZoom = Math.max(0.42, heroRTargetPx / (BALL_R * Math.max(0.1, vp.baseScale)));
-      const centerOffsetWorldY = 10 - BALL_R; // exact world offset placing sphere CENTER on targetOpticalY
-
-      // Single unified critically-damped TechnoCrane match-move synced 1:1 with outroCenterBlend:
-      // 1) Initial breakaway lag lets the ball drop cleanly forward & down without changing screen direction
-      // 2) Wide dolly pull-back around peak freefall velocity sells real altitude & acceleration
-      // 3) Smooth zero-overshoot push-in straight to exact 58px hero radius at dead center!
-      const chaseT = smootherstep(clamp01((p.outroFallSec - 0.35) / 1.95));
-      const pullNorm = clamp01(p.outroFallSec / 2.15);
-      const craneBreath = Math.sin(Math.pow(pullNorm, 0.78) * Math.PI);
-      camTargetX = p.bx + p.vx * 0.08 * (1 - chaseT);
-      camTargetY = p.by + centerOffsetWorldY * chaseT - (1 - chaseT) * 62;
-      zoomTarget = lerp(0.84, exactHeroZoom, chaseT) - craneBreath * 0.165;
-      camOmega = lerp(4.2, 6.2, chaseT);
-      camZeta = 0.98; // critically damped rail glide — zero overshoot wobble or lateral wiggle
-      zOmega = 3.2;
-      zZeta = 1.02;
     } else if (
+      p.phase === 'outro_roll' ||
+      p.phase === 'outro_tip' ||
+      p.phase === 'outro_fall' ||
       p.phase === 'outro_settle' ||
       p.phase === 'outro_flatten' ||
       p.phase === 'outro_hero_hold' ||
       p.phase === 'outro_done'
     ) {
-      // Lock spring arm smoothly onto sphere center at exact hero radius while any tiny Steadicam residual settles
-      const vp = viewportRef.current;
-      const heroRTargetPx = compact ? HERO_SPHERE_R_MOBILE : HERO_SPHERE_R_DESKTOP;
-      const exactHeroZoom = Math.max(0.42, heroRTargetPx / (BALL_R * Math.max(0.1, vp.baseScale)));
-      camTargetX = p.bx;
-      camTargetY = p.by + (10 - BALL_R);
-      zoomTarget = exactHeroZoom;
-      camOmega = 6.8;
-      camZeta = 0.94;
-      zOmega = 5.4;
-      zZeta = 1.02;
+      // Camera holds dead still on Step 11's resting frame — let gravity carry the ball out of view
+      camTargetX = p.outroColX;
+      camTargetY = p.outroColY;
+      zoomTarget = 0.88;
+      camOmega = 5.2;
+      camZeta = 1.04;
+      zOmega = 4.0;
+      zZeta = 1.04;
     }
 
     // Continuous semi-implicit Euler damped spring-arm across ALL phases (zero velocity resets!)

@@ -1789,13 +1789,19 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
             setAtriumPersistDeferred(true);
           }
 
-          // 3. Run real pre-warming concurrently with the Option B Thermal Cushion Arrest finale
-          const minBeatMs = isReducedMotion ? 160 : 7350;
-          const warmPipeline = Promise.all([
-            preloadDashboardDestination('home', activeCategory),
-            loadCategoryGuidePack(activeCategory).catch(() => undefined),
-            preloadCategoryScreensStaggered(activeCategory, { batchSize: 2, delayMs: 40 }),
-          ]);
+          // 3. Locked-camera ball drop + breathing beat (~1.05s) + column wipe (~0.98s) + calm logo loading state (~1.22s)
+          const minBeatMs = isReducedMotion ? 160 : 3250;
+          const warmPipeline = (async () => {
+            if (!isReducedMotion) {
+              await waitMs(1950);
+              if (launchSessionRef.current !== sessionId) return;
+            }
+            await Promise.all([
+              preloadDashboardDestination('home', activeCategory),
+              loadCategoryGuidePack(activeCategory).catch(() => undefined),
+              preloadCategoryScreensStaggered(activeCategory, { batchSize: 2, delayMs: 40 }),
+            ]);
+          })();
 
           await Promise.all([
             waitMs(minBeatMs),
@@ -2770,7 +2776,7 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
         aria-hidden="true"
         className="pointer-events-none absolute inset-0 z-0"
         style={{
-          opacity: isThermalPaused && !isLaunchingToDashboard ? 0 : 1,
+          opacity: isThermalPaused || isLaunchingToDashboard ? 0 : 1,
           transition: isReducedMotion || isAuthStage
             ? 'none'
             : 'opacity 420ms ease-out',
@@ -2781,12 +2787,12 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
           variant="light"
           dir="ltr"
           exiting={!isAuthStage}
-          returning={isLaunchingToDashboard}
+          returning={false}
           returnTargetExit={0.0}
-          calmChroma={launchLockupReady ? 1 : 0}
-          paused={isThermalPaused && !isLaunchingToDashboard}
+          calmChroma={1}
+          paused={isThermalPaused || isLaunchingToDashboard}
           onExitComplete={() => {
-            if (!isAuthStage && !isLaunchingToDashboard) setIsThermalPaused(true);
+            if (!isAuthStage) setIsThermalPaused(true);
           }}
         />
       </div>
@@ -4669,11 +4675,10 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
         language={language}
       />
 
-      {/* Transparent Vector SVG Atrium Lockup handing off seamlessly from OnboardingColumnStage */}
+      {/* Clean Restraint Atrium Lockup revealed gently after the ball exits */}
       <AtriumLaunchLoader
         isOpen={showLaunchLoader}
         revealed={launchLockupReady}
-        handoffMode="aperture_blossom"
         variant="light"
         language={language}
         workspaceName={workspaceName.trim()}
