@@ -422,7 +422,8 @@ const SidebarInner: React.FC<SidebarProps> = ({
           if (
             category === 'freelance_solo' &&
             (staffList?.length ?? 0) <= 1 &&
-            (def.id === 'staff' || def.id === 'bi_reports')
+            (def.id === 'staff' || def.id === 'bi_reports') &&
+            !businessConfig?.enabledModules?.includes(def.id)
           ) {
             return false;
           }

@@ -794,6 +794,8 @@ export interface OnboardingParams {
     | 'enterprise';
   billingCycle?: 'monthly' | 'yearly' | 'lifetime';
   isTrial?: boolean;
+  enabledModules?: string[];
+  disabledModules?: string[];
   onboardingContext?: OnboardingContext;
   preferences?: {
     language?: SupportedLanguage;
@@ -6855,6 +6857,17 @@ export interface OnboardingContext {
   palette?: AppPalette;
   referralSource?: string;
   wilayaCode?: string;
+  workspaceTailoring?: {
+    version: number;
+    origin: 'onboarding' | 'settings' | 'auto_unlock';
+    locations: 'single' | 'multi';
+    hasTeam: boolean;
+    websiteMode: 'build' | 'have_one' | 'not_needed';
+    useTasks: boolean;
+    categoryAnswers?: Record<string, boolean>;
+    moduleOverrides?: Record<string, boolean>;
+    answeredAt?: string;
+  };
   capturedAt?: string;
 }
 

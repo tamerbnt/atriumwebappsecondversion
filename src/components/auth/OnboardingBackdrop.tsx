@@ -1,5 +1,6 @@
 import React from 'react';
 import { ThermalGradientCanvas } from './ThermalGradientCanvas';
+import { ThermalShapeDevSwitcher } from './thermalShapePreference';
 import './onboardingBackdrop.css';
 
 /**
@@ -16,6 +17,7 @@ export interface OnboardingBackdropProps {
   className?: string;
   dir?: 'ltr' | 'rtl';
   isLaunching?: boolean;
+  calmChroma?: number;
   customTokens?: {
     base?: string;
     ember?: string;
@@ -42,6 +44,7 @@ export const OnboardingBackdrop: React.FC<OnboardingBackdropProps> = ({
   className = '',
   dir,
   isLaunching = false,
+  calmChroma = 0,
   customTokens,
 }) => {
   const safeRib = Math.min(Math.max(ribPitch, 12), 20);
@@ -72,9 +75,10 @@ export const OnboardingBackdrop: React.FC<OnboardingBackdropProps> = ({
       dir={dir}
     >
       <div className="onboarding-layer-base" aria-hidden="true" />
-      <ThermalGradientCanvas stageMode={stageMode} variant={variant} dir="ltr" />
+      <ThermalGradientCanvas stageMode={stageMode} variant={variant} dir="ltr" calmChroma={calmChroma} />
       <div className="onboarding-layer-veil pointer-events-none" aria-hidden="true" />
       <div className="onboarding-backdrop-content">{children}</div>
+      <ThermalShapeDevSwitcher />
     </div>
   );
 };

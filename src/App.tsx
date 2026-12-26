@@ -3268,6 +3268,20 @@ export default function App() {
     });
   };
 
+  const handleStartOnboardingFromLogin = useCallback(() => {
+    runCurtainTransition(
+      () => {
+        openOnboarding();
+      },
+      {
+        direction: 'forward',
+        tone: 'warm',
+        preloadPromise: loadPowerOnboarding(),
+        exitImmediatelyAfterCommit: true,
+      }
+    );
+  }, [openOnboarding, runCurtainTransition]);
+
   const clearVerifyParam = useCallback(() => {
     setVerifyParamToken(null);
     if (typeof window !== 'undefined') {
@@ -3406,7 +3420,7 @@ export default function App() {
         <div className="min-h-dvh w-full bg-[#FAF9F7]">
           <React.Suspense fallback={<div className="min-h-dvh w-full bg-[#FAF9F7]" />}>
             <LoginScreen
-              onStartOnboarding={openOnboarding}
+              onStartOnboarding={handleStartOnboardingFromLogin}
               onSignedInDirectly={() => setHasEnteredWorkspace(true)}
             />
           </React.Suspense>

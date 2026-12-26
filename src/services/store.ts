@@ -30340,7 +30340,17 @@ function createAtriumActions() {
       palette: resolvedPrefs.palette,
       capturedAt: new Date().toISOString(),
     };
-    const newBusinessConfig = createDefaultBusinessConfig(newBusiness, onboardingCtx, branchId);
+    const newBusinessConfig = createDefaultBusinessConfig(
+      newBusiness,
+      onboardingCtx,
+      branchId,
+      params.enabledModules || params.disabledModules
+        ? {
+            enabledModules: params.enabledModules,
+            disabledModules: params.disabledModules,
+          }
+        : undefined
+    );
 
     // Only seed hardcoded starter catalog data in demo mode; production workspaces start clean.
     const {

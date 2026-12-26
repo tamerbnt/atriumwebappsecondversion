@@ -331,7 +331,8 @@ export function deriveCategoryConfigDefaultsFromOnboarding(
 export function createDefaultBusinessConfig(
   business: Pick<Business, 'id' | 'accountId' | 'category'>,
   onboardingContext?: OnboardingContext,
-  branchId?: string
+  branchId?: string,
+  explicitModules?: { enabledModules?: string[]; disabledModules?: string[] }
 ): BusinessCategoryConfig {
   const derived = deriveCategoryConfigDefaultsFromOnboarding(business.category, onboardingContext);
   const resolvedSize = resolveBusinessSize({ onboardingContext }, business.category);
@@ -356,6 +357,7 @@ export function createDefaultBusinessConfig(
     updatedAt: new Date().toISOString(),
   };
 
+  let resolvedConfig = baseConfig;
   const selectedTradeId = onboardingContext?.selectedTradeId;
   if (isPhase2_5Enabled() && selectedTradeId && !isTradeComingSoon(selectedTradeId)) {
     const preset = getTradePresetById(selectedTradeId, business.category);
@@ -364,10 +366,26 @@ export function createDefaultBusinessConfig(
       applied.defaultTvaRate = 19;
       applied.applyTimbreFiscal = true;
     }
-    return applied;
+    resolvedConfig = applied;
   }
 
-  return baseConfig;
+  // Strict precedence: onboarding tailoring choices always win over category/preset defaults.
+  if (
+    explicitModules &&
+    (Array.isArray(explicitModules.enabledModules) || Array.isArray(explicitModules.disabledModules))
+  ) {
+    resolvedConfig = {
+      ...resolvedConfig,
+      enabledModules: Array.isArray(explicitModules.enabledModules)
+        ? [...explicitModules.enabledModules]
+        : resolvedConfig.enabledModules,
+      disabledModules: Array.isArray(explicitModules.disabledModules)
+        ? [...explicitModules.disabledModules]
+        : resolvedConfig.disabledModules,
+    };
+  }
+
+  return resolvedConfig;
 }
 
 export interface FormuleKindDescriptor {

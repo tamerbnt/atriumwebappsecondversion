@@ -1170,8 +1170,8 @@ export const OnboardingColumnStage: React.FC<OnboardingColumnStageProps> = ({
       const floorRisePx = activeFloorRise * finalScale;
       if (p.floorAlpha > 0.01) {
         const contactLineY =
-          anchorScreenY + (p.launchStartY - p.camY) * finalScale + 10 * finalScale + floorRisePx;
-        const floorEdgeX = anchorScreenX + (p.launchTipX - p.camX) * finalScale;
+          anchorScreenY + (p.launchStartY - rCamY) * finalScale + 10 * finalScale + floorRisePx;
+        const floorEdgeX = anchorScreenX + (p.launchTipX - rCamX) * finalScale;
         const deckBackPx = sprites.groundDeckBack * finalScale;
         const deckFrontPx = sprites.groundDeckFront * finalScale;
         const floorTopY = contactLineY - deckBackPx;
@@ -1192,14 +1192,14 @@ export const OnboardingColumnStage: React.FC<OnboardingColumnStageProps> = ({
           );
 
           // Real grounded cast shadow & pinpoint contact AO kiss clipped strictly to the vermilion top deck
-          const heightAboveFloor = p.launchStartY - p.by;
+          const heightAboveFloor = p.launchStartY - rBy;
           if (p.ballAlpha > 0.01 && heightAboveFloor >= -36) {
             const hf = Math.max(0, heightAboveFloor);
             const altNorm = hf / 240;
             const rayCos = -0.87;
             const raySin = 0.49;
             const rayAngle = Math.atan2(raySin, rayCos);
-            const ballScreenX = anchorScreenX + (p.bx - p.camX) * finalScale;
+            const ballScreenX = anchorScreenX + (rBx - rCamX) * finalScale;
             const projX = ballScreenX + hf * rayCos * 0.44 * finalScale;
             const projY = contactLineY + Math.max(0, hf * raySin * 0.24 * finalScale);
             const castAlpha = (0.88 / (1 + altNorm * 1.75)) * p.ballAlpha;
@@ -1227,7 +1227,7 @@ export const OnboardingColumnStage: React.FC<OnboardingColumnStageProps> = ({
             }
 
             // Tight contact AO + dark pinpoint kiss beneath bottom pole while touching the vermilion deck
-            const edgeFade = Math.max(0, Math.min(1, (p.launchTipX + 24 - p.bx) / 52));
+            const edgeFade = Math.max(0, Math.min(1, (p.launchTipX + 24 - rBx) / 52));
             const contactAlpha = Math.exp(-hf / 20) * edgeFade * p.ballAlpha;
             if (contactAlpha > 0.02) {
               const ctDrawW = sprites.contactShadowW * finalScale;
@@ -1281,9 +1281,11 @@ export const OnboardingColumnStage: React.FC<OnboardingColumnStageProps> = ({
           (colPos.x - rCamX) / COL_SPACING_X,
           (colPos.y - rCamY) / Math.max(200, COL_STEP_DROP_Y * 1.35)
         );
+        const launchColFade =
+          p.phase === 'launch_roll' ? smoothstep(clamp01((p.launchSec - 0.08) / 0.28)) : 1;
         const colAlpha = isOutroPhase
           ? colOutroFade
-          : Math.max(0, Math.min(1, 1 - Math.max(0, distNorm - 0.20) * 0.88));
+          : Math.max(0, Math.min(1, 1 - Math.max(0, distNorm - 0.20) * 0.88)) * launchColFade;
         if (colAlpha <= 0.01) continue;
 
         ctx.save();
@@ -2288,6 +2290,13 @@ export const OnboardingColumnStage: React.FC<OnboardingColumnStageProps> = ({
       p.hoverTargetX = 0;
       p.phase = 'settled';
       p.visibleSteps = new Set([stepIndex]);
+      p.prevBx = p.bx;
+      p.prevBy = p.by;
+      p.prevTheta = p.theta;
+      p.prevCamX = p.camX;
+      p.prevCamY = p.camY;
+      p.prevZoom = p.zoom;
+      p.accumSec = 0;
       drawFrameRef.current();
       return;
     }
@@ -2371,6 +2380,13 @@ export const OnboardingColumnStage: React.FC<OnboardingColumnStageProps> = ({
       p.zoom = 0.86;
       p.zoomV = 0;
       p.visibleSteps = new Set();
+      p.prevBx = p.bx;
+      p.prevBy = p.by;
+      p.prevTheta = p.theta;
+      p.prevCamX = p.camX;
+      p.prevCamY = p.camY;
+      p.prevZoom = p.zoom;
+      p.accumSec = 0;
       drawFrameRef.current();
       return;
     }
@@ -2398,11 +2414,36 @@ export const OnboardingColumnStage: React.FC<OnboardingColumnStageProps> = ({
       p.zoom = isFinalStep ? 0.88 : 1.0;
       p.zoomV = 0;
       p.visibleSteps = new Set([stepIndex]);
+      p.prevBx = p.bx;
+      p.prevBy = p.by;
+      p.prevTheta = p.theta;
+      p.prevCamX = p.camX;
+      p.prevCamY = p.camY;
+      p.prevZoom = p.zoom;
+      p.accumSec = 0;
       drawFrameRef.current();
       return;
     }
 
     // Lock the opening vermilion terrace roll cleanly along the physical bottom edge of ANY viewport
+    const containerEl = containerRef.current;
+    if (containerEl) {
+      const rect = containerEl.getBoundingClientRect();
+      if (rect.width > 1 && rect.height > 1) {
+        const fw = Math.max(1, Math.round(rect.width));
+        const fh = Math.max(1, Math.round(rect.height));
+        const fStageW = fullscreen ? Math.min(500, Math.max(340, fw * 0.36)) : fw;
+        const fBaseScale = compact
+          ? Math.min((fw * 0.42) / (CAP_RX * 2), (fh * 0.62) / 360)
+          : Math.min((fStageW * 0.69) / (CAP_RX * 2), (fh * 0.50) / 380);
+        viewportRef.current.w = fw;
+        viewportRef.current.h = fh;
+        viewportRef.current.stageW = fStageW;
+        viewportRef.current.baseScale = fBaseScale;
+        viewportRef.current.anchorScreenX = fullscreen ? fStageW * 0.50 : fw * 0.50;
+        viewportRef.current.anchorScreenY = compact ? fh * 0.72 : fh * 0.60;
+      }
+    }
     const vp = viewportRef.current;
     const initZoom = 0.85;
     const initScale = Math.max(0.25, vp.baseScale * initZoom);
@@ -2474,8 +2515,16 @@ export const OnboardingColumnStage: React.FC<OnboardingColumnStageProps> = ({
     p.leanHoldSec = 0;
     p.hoverTargetX = 0;
     p.visibleSteps = new Set([stepIndex]);
+    p.prevBx = p.bx;
+    p.prevBy = p.by;
+    p.prevTheta = p.theta;
+    p.prevCamX = p.camX;
+    p.prevCamY = p.camY;
+    p.prevZoom = p.zoom;
+    p.accumSec = 0;
+    drawFrameRef.current();
     startLoop();
-  }, [compact, isAuthStage, isFinalStep, stepIndex]);
+  }, [compact, fullscreen, isAuthStage, isFinalStep, stepIndex]);
 
   // Register imperative zero-rerender hover controller
   useEffect(() => {

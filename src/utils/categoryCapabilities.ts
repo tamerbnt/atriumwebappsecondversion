@@ -342,6 +342,14 @@ export const CROSS_APP_MODULE_DEFS: readonly ModuleCatalogDef[] = [
     description: { en: 'Cross-branch consolidated analytics, goals, and audit trails.', fr: 'Tableaux de bord consolidés multi-agences et objectifs.', ar: 'تقارير الأداء المجمعة عبر الفروع.' },
   },
   {
+    id: 'staff',
+    group: 'cross_app',
+    defaultEnabled: true,
+    gatedScreens: ['staff'],
+    label: { en: 'Team & Permissions', fr: 'Équipe & Rôles', ar: 'الفريق والصلاحيات' },
+    description: { en: 'Staff directory, attendance, schedules & role-based access.', fr: 'Annuaire équipe, présences, plannings et droits d’accès.', ar: 'دليل الموظفين والحضور والصلاحيات.' },
+  },
+  {
     id: 'history',
     group: 'cross_app',
     defaultEnabled: true,
@@ -1108,6 +1116,9 @@ export function resolveCategoryCapabilities(
     if (screen === 'website') return isModuleEnabled('website');
     if (screen === 'bi_reports') return isModuleEnabled('bi_reports');
     if (screen === 'history') return isModuleEnabled('history');
+    if (screen === 'staff') return isModuleEnabled('staff');
+
+    const hasExplicitTailoring = Boolean(businessConfig?.onboardingContext?.workspaceTailoring);
 
     switch (cat) {
       case 'membership_session':
@@ -1120,6 +1131,32 @@ export function resolveCategoryCapabilities(
         if (screen === 'scheduler') return isModuleEnabled('stylist_calendar');
         if (screen === 'shop') return isModuleEnabled('service_catalog');
         break;
+      case 'pos_inventory':
+        // Finance host screen is 'shop' — always stays enabled.
+        if (screen === 'scheduler') {
+          if (baseDisabled.has('inventory_stock')) return false;
+          if (hasExplicitTailoring && !isModuleEnabled('stock') && !isModuleEnabled('wms_inventory')) {
+            return false;
+          }
+        }
+        if (screen === 'registrations') {
+          if (baseDisabled.has('orders_kds')) return false;
+          if (
+            hasExplicitTailoring &&
+            !isModuleEnabled('table_floor_plan') &&
+            !isModuleEnabled('kitchen_display') &&
+            !isModuleEnabled('driver_rounds')
+          ) {
+            return false;
+          }
+        }
+        break;
+      case 'project_milestone':
+        if (screen === 'pm_crea_kanban' && baseDisabled.has('pm_studio')) return false;
+        if (screen === 'pm_sup_missions' && baseDisabled.has('pm_field_ops')) return false;
+        if (screen === 'pm_rh_talents' && baseDisabled.has('pm_field_ops')) return false;
+        if (screen === 'pm_compta_stock' && baseDisabled.has('stock')) return false;
+        break;
       case 'freelance_solo':
         if (screen === 'registrations') return isModuleEnabled('client_proposals');
         break;
@@ -1128,10 +1165,21 @@ export function resolveCategoryCapabilities(
         if (screen === 'trading_purchases') {
           return isModuleEnabled('stock') || isModuleEnabled('wms_inventory') || isModuleEnabled('commercial_docs');
         }
+        if (screen === 'trading_inventory' && baseDisabled.has('stock') && baseDisabled.has('wms_inventory')) {
+          return false;
+        }
         break;
       case 'medical_clinic':
         if (screen === 'registrations') return isModuleEnabled('patient_records');
         if (screen === 'scheduler') return isModuleEnabled('waiting_queue');
+        if (screen === 'agenda' && baseDisabled.has('clinic_agenda')) return false;
+        break;
+      case 'auto_garage':
+        if (screen === 'shop' && baseDisabled.has('parts_purchasing')) return false;
+        break;
+      case 'real_estate':
+        // Finance host screen is 'scheduler' (Leases) — keep enabled unless explicitly decoupled.
+        if (screen === 'registrations' && baseDisabled.has('visits_gps_pv')) return false;
         break;
       case 'legal_accounting':
         if (screen === 'scheduler') return isModuleEnabled('hearings_deadlines');
@@ -1144,6 +1192,9 @@ export function resolveCategoryCapabilities(
         if (screen === 'shop') {
           return isModuleEnabled('full_boq_tenders') || isModuleEnabled('material_requisitions');
         }
+        break;
+      case 'agriculture_farming':
+        if (screen === 'registrations' && baseDisabled.has('livestock_registry')) return false;
         break;
       default:
         break;

@@ -120,8 +120,17 @@ import { referralService } from '../../lib/supabase/services/referralService';
 import { resolveTransitionOrigin } from '../../utils/themeTransition';
 import { OnboardingColumnStage, type OnboardingColumnStageHandle } from './OnboardingColumnStage';
 import { ThermalGradientCanvas } from './ThermalGradientCanvas';
+import { ThermalShapeDevSwitcher } from './thermalShapePreference';
 import { OnboardingLanguageStep } from './OnboardingLanguageStep';
 import { OnboardingPasswordStep } from './OnboardingPasswordStep';
+import { OnboardingTailorStep } from './OnboardingTailorStep';
+import {
+  buildDefaultTailoringAnswers,
+  buildOnboardingModulePlan,
+  mergeTailoringForCategorySwitch,
+  type WorkspaceTailoringAnswers,
+} from '../../utils/onboardingModulePlanner';
+import { saveAutoIdHardwareProfile } from '../../services/scanBus';
 import { validateStaffPassword } from '../../utils/passwordSecurity';
 import { OnboardingAppearanceStep } from './OnboardingAppearanceStep';
 import {
@@ -396,6 +405,9 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
   const [currentStep, setCurrentStep] = useState<number>(initialStep);
   const [showLanguageStep, setShowLanguageStep] = useState<boolean>(false);
   const [showPasswordStep, setShowPasswordStep] = useState<boolean>(false);
+  const [showTailorStep, setShowTailorStep] = useState<boolean>(false);
+  const [tailorAnswers, setTailorAnswers] = useState<WorkspaceTailoringAnswers | null>(null);
+  const pendingTailorAfterCategoryModalRef = useRef<boolean>(false);
   const [oauthNeedsPasswordSetup, setOauthNeedsPasswordSetup] = useState<boolean>(false);
   const [maxDiscoveryStep, setMaxDiscoveryStep] = useState<number>(1);
   const mainScrollRef = useRef<HTMLElement | null>(null);
@@ -416,7 +428,10 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
     }
     setStep0Error(null);
     setFlowStepError(null);
-  }, [currentStep, showLanguageStep, showPasswordStep]);
+    if (mainScrollRef.current) {
+      mainScrollRef.current.scrollTo({ top: 0, behavior: 'auto' });
+    }
+  }, [currentStep, showLanguageStep, showPasswordStep, showTailorStep]);
 
   type CurtainState = {
     id: number;
@@ -569,6 +584,7 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
   const isAuthStage = currentStep === 0 && !showLanguageStep && !showPasswordStep;
   const isLanguageStage = currentStep === 0 && showLanguageStep && !showPasswordStep;
   const isPasswordStage = currentStep === 0 && showPasswordStep;
+  const isTailorStage = currentStep === 8 && showTailorStep;
   const prevAuthStageRef = useRef<boolean>(isAuthStage);
   const justExitedAuth = prevAuthStageRef.current && !isAuthStage;
   useEffect(() => {
@@ -1110,6 +1126,9 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
       if (draft.manualCategoryOverride && CATEGORY_METADATA[draft.manualCategoryOverride as BusinessCategory]) {
         setManualCategoryOverride(draft.manualCategoryOverride as BusinessCategory);
       }
+      if (draft.tailorAnswers && typeof draft.tailorAnswers === 'object') {
+        setTailorAnswers(draft.tailorAnswers as WorkspaceTailoringAnswers);
+      }
       if (draft.planTier && draft.planTier !== 'free') {
         setSelectedPlanTier(draft.planTier as PaidTierKey);
       }
@@ -1487,6 +1506,51 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
     CATEGORY_SECTOR_CONTEXT[derivedCategory]?.title[language] ||
     CATEGORY_METADATA[derivedCategory].title;
 
+  const effectiveTailorAnswers = useMemo<WorkspaceTailoringAnswers>(
+    () =>
+      tailorAnswers ||
+      buildDefaultTailoringAnswers(activeCategory, {
+        selectedTradeId,
+        teamScale,
+        dailyWorkflow,
+        settlementStyle,
+        primaryFrustration,
+        selectedGoalId,
+      }),
+    [
+      tailorAnswers,
+      activeCategory,
+      selectedTradeId,
+      teamScale,
+      dailyWorkflow,
+      settlementStyle,
+      primaryFrustration,
+      selectedGoalId,
+    ]
+  );
+
+  const tailorPlan = useMemo(
+    () =>
+      buildOnboardingModulePlan(activeCategory, effectiveTailorAnswers, {
+        selectedTradeId,
+        teamScale,
+        dailyWorkflow,
+        settlementStyle,
+        primaryFrustration,
+        selectedGoalId,
+      }),
+    [
+      activeCategory,
+      effectiveTailorAnswers,
+      selectedTradeId,
+      teamScale,
+      dailyWorkflow,
+      settlementStyle,
+      primaryFrustration,
+      selectedGoalId,
+    ]
+  );
+
   useEffect(() => {
     if (currentStep >= 8) {
       void preloadDashboardDestination('home', activeCategory);
@@ -1691,6 +1755,8 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
       planTier: planParams.planTier,
       billingCycle: planParams.isTrial ? undefined : planParams.billingCycle,
       isTrial: planParams.isTrial,
+      enabledModules: tailorPlan.enabledModules,
+      disabledModules: tailorPlan.disabledModules,
       preferences: {
         language,
         languageMode,
@@ -1716,6 +1782,7 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
         languageMode,
         themeMode,
         palette,
+        workspaceTailoring: tailorPlan.workspaceTailoring,
       },
     };
 
@@ -1730,6 +1797,12 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
 
     const commitEnterDashboard = (preProvisionedOnboardRes?: any) => {
       setOAuthPopupHandoffActive(false);
+      if (
+        tailorPlan.hardwareFlags.hidWedgeEnabled !== undefined ||
+        tailorPlan.hardwareFlags.webNfcEnabled !== undefined
+      ) {
+        saveAutoIdHardwareProfile(tailorPlan.hardwareFlags);
+      }
       const result = completeOnboarding(params, preProvisionedOnboardRes);
       releaseLaunchPersistDeferral();
       setShowLaunchLoader(false);
@@ -1907,6 +1980,7 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
                       catalogSearchQuery: catalogSearchQuery.trim() || '',
                       referralSource,
                       manualCategoryOverride,
+                      tailorAnswers: effectiveTailorAnswers,
                       planTier: planParams.planTier,
                       billingCycle: planParams.billingCycle,
                       isTrial: planParams.isTrial,
@@ -2321,8 +2395,12 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
         };
       case 8:
         return {
-          id: 'onb-step-8-continue',
+          id: isTailorStage ? 'onb-tailor-continue' : 'onb-step-8-continue',
           onClick: () => {
+            if (isTailorStage) {
+              scheduleAfterContinueSlingshot(() => triggerStageTransition(9));
+              return;
+            }
             if (!validateStep8()) return false;
             scheduleAfterContinueSlingshot(() => {
               if (manualCategoryOverride) {
@@ -2410,7 +2488,9 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
     const continueConfig = getContinueConfig();
     const isStep8 = currentStep === 8;
     const isStep11 = currentStep === 11;
-    const navMaxWidth = isStep8
+    const navMaxWidth = isTailorStage
+      ? 'max-w-[820px]'
+      : isStep8
       ? 'max-w-[760px]'
       : currentStep === 10
       ? 'max-w-[720px]'
@@ -2430,6 +2510,8 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
       ? 'nav-lang'
       : currentStep <= DISCOVERY_STEP_COUNT
       ? 'nav-disc'
+      : isTailorStage
+      ? 'nav-tailor'
       : isStep8
       ? 'nav-s8'
       : currentStep === 10
@@ -2461,6 +2543,15 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
               }
               if (isLanguageStage) {
                 returnToAuthWithColumnTransition();
+                return;
+              }
+              if (isTailorStage) {
+                setShowTailorStep(false);
+                return;
+              }
+              if (currentStep === 9) {
+                setShowTailorStep(true);
+                goToStepImmediate(8);
                 return;
               }
               if (currentStep === 1) {
@@ -2609,11 +2700,33 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
             ? 'Toute l’interface Atrium s’adapte instantanément à votre langue et sens de lecture.'
             : 'The entire Atrium interface adapts immediately to your language and reading direction.',
         }
+      : isTailorStage
+      ? {
+          eyebrow: isAr ? 'تخصيص مساحة العمل' : isFr ? 'Configuration de l’espace' : 'Workspace Setup',
+          title: isAr
+            ? `اضبط ${activeCategoryTitle} على طريقتك`
+            : isFr
+            ? `Adaptez ${activeCategoryTitle} à votre activité`
+            : `Shape ${activeCategoryTitle} to how you work`,
+          subtext: isAr
+            ? 'اختر فقط ما تحتاجه اليوم؛ تبقى بياناتك محفوظة ويمكنك تعديل أي ميزة لاحقاً.'
+            : isFr
+            ? 'Gardez uniquement ce qui vous sert aujourd’hui. Tout reste modifiable dans Paramètres.'
+            : 'Keep only what you need today. Everything stays ready to switch on later.',
+        }
       : questionsMeta[currentStep];
     if (!meta) return null;
     return (
       <div
-        key={isPasswordStage ? 'hdr-password' : isLanguageStage ? 'hdr-lang' : `hdr-${currentStep}`}
+        key={
+          isPasswordStage
+            ? 'hdr-password'
+            : isLanguageStage
+            ? 'hdr-lang'
+            : isTailorStage
+            ? 'hdr-tailor'
+            : `hdr-${currentStep}`
+        }
         className={`flex flex-col gap-[clamp(8px,1.1dvh,10px)] shrink-0 ${
           centered ? 'items-center text-center mx-auto max-w-[840px]' : 'items-start text-start'
         }`}
@@ -2652,9 +2765,10 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
     );
   };
 
-  const flowMaxWidthClass =
-    currentStep === 8
-      ? 'max-w-[760px]'
+  const flowMaxWidthClass = isTailorStage
+    ? 'max-w-[820px]'
+    : currentStep === 8
+    ? 'max-w-[760px]'
       : currentStep === 10
       ? 'max-w-[720px]'
       : currentStep === 11 || currentStep === 7
@@ -2789,13 +2903,16 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
           exiting={!isAuthStage}
           returning={false}
           returnTargetExit={0.0}
-          calmChroma={1}
+          calmChroma={0}
           paused={isThermalPaused || isLaunchingToDashboard}
           onExitComplete={() => {
             if (!isAuthStage) setIsThermalPaused(true);
           }}
         />
       </div>
+      <ThermalShapeDevSwitcher
+        visible={isAuthStage && !isThermalPaused && !isLaunchingToDashboard}
+      />
 
       {/* Mobile Compact Top Stage (< lg) — collapsed on Auth so Sign-up matches Login vertically, glides open on ball entry */}
       <div
@@ -3406,7 +3523,15 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
               {/* Zone 3: Active Step Body with calm Apple spacing beneath the header */}
               <div className="w-full flex-1 min-h-0 flex flex-col justify-start mt-[clamp(24px,3.2dvh,36px)] pb-[12px]">
                 <div
-                  key={isPasswordStage ? 'step-password' : isLanguageStage ? 'step-language' : currentStep}
+                  key={
+                    isPasswordStage
+                      ? 'step-password'
+                      : isLanguageStage
+                      ? 'step-language'
+                      : isTailorStage
+                      ? 'step-tailor'
+                      : currentStep
+                  }
                   className={`w-full ${currentStep === 6 ? 'h-full flex-1 min-h-0 flex flex-col' : ''}`}
                 >
 
@@ -3857,7 +3982,7 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
               {/* ------------------------------------------------------------- */}
               {/* STAGE 08: OBLIGATORY — 16 CATEGORY CARDS + ILLUSTRATED MODAL  */}
               {/* ------------------------------------------------------------- */}
-              {currentStep === 8 && (
+              {currentStep === 8 && !isTailorStage && (
                 <OnbRowGroup
                   twoColumn
                   testId="onb-categories-group"
@@ -3917,6 +4042,28 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
                     );
                   })}
                 </OnbRowGroup>
+              )}
+
+              {isTailorStage && (
+                <OnboardingTailorStep
+                  category={activeCategory}
+                  answers={effectiveTailorAnswers}
+                  plan={tailorPlan}
+                  language={language}
+                  onChangeAnswers={setTailorAnswers}
+                  onResetRecommended={() =>
+                    setTailorAnswers(
+                      buildDefaultTailoringAnswers(activeCategory, {
+                        selectedTradeId,
+                        teamScale,
+                        dailyWorkflow,
+                        settlementStyle,
+                        primaryFrustration,
+                        selectedGoalId,
+                      })
+                    )
+                  }
+                />
               )}
 
               {/* ------------------------------------------------------------- */}
@@ -4653,9 +4800,15 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
         isOpen={Boolean(activeDetailsCategory)}
         onClose={() => {
           pendingStepAfterCategoryModalRef.current = null;
+          pendingTailorAfterCategoryModalRef.current = false;
           setActiveDetailsCategory(null);
         }}
         onExited={() => {
+          if (pendingTailorAfterCategoryModalRef.current) {
+            pendingTailorAfterCategoryModalRef.current = false;
+            setShowTailorStep(true);
+            return;
+          }
           const pendingStep = pendingStepAfterCategoryModalRef.current;
           pendingStepAfterCategoryModalRef.current = null;
           if (pendingStep !== null) {
@@ -4669,7 +4822,18 @@ export const PowerOnboardingScreen: React.FC<PowerOnboardingScreenProps> = ({
         isRecommendedCategory={Boolean(hasDiscoveryCategorySignal && activeDetailsCategory === derivedCategory)}
         onSelectAndContinue={(cat) => {
           setManualCategoryOverride(cat);
-          pendingStepAfterCategoryModalRef.current = 9;
+          setTailorAnswers((prev) =>
+            mergeTailoringForCategorySwitch(prev, cat, {
+              selectedTradeId,
+              teamScale,
+              dailyWorkflow,
+              settlementStyle,
+              primaryFrustration,
+              selectedGoalId,
+            })
+          );
+          pendingStepAfterCategoryModalRef.current = null;
+          pendingTailorAfterCategoryModalRef.current = true;
           setActiveDetailsCategory(null);
         }}
         language={language}
